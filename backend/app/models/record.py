@@ -1,0 +1,69 @@
+
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Text,
+    DateTime,
+    Date,
+    ForeignKey,
+)
+from sqlalchemy.sql import func
+
+from app.database.connection import Base
+
+
+class Record(Base):
+    __tablename__ = "records"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    # Basic information
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+
+    # Record classification
+    type = Column(String(50), default="Task", nullable=False)
+    sub_type = Column(String(100), nullable=True)
+
+    # Status and priority
+    status = Column(String(50), default="Open", nullable=False)
+    priority = Column(String(50), default="Medium", nullable=False)
+
+    # Dates
+    start_date = Column(Date, nullable=True)
+    due_date = Column(Date, nullable=True)
+    # Keeps the original commitment date intact when a deadline is extended.
+    extended_due_date = Column(Date, nullable=True)
+
+    # Assignment information
+    assigned_to = Column(String(150), nullable=True)
+    team = Column(String(150), nullable=True)
+
+    # Contact information
+    contact_person = Column(String(150), nullable=True)
+    contact_email = Column(String(255), nullable=True)
+
+    # Follow-up information
+    next_action = Column(Text, nullable=True)
+
+    # Record owner
+    owner_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
+    )
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    # Timestamps
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )

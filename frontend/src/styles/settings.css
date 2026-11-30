@@ -1,0 +1,356 @@
+
+.settings-module {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--text-color, #1f2937);
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-header h2 {
+  margin: 0 0 6px;
+}
+
+.settings-header p {
+  margin: 0;
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.settings-header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 22px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+}
+
+.settings-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.settings-heading-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.settings-section-heading h3 {
+  margin: 2px 0 5px;
+  font-size: 16px;
+  color: #111827;
+}
+
+.settings-section-heading p {
+  margin: 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.settings-option-row,
+.settings-reset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #f3f4f6;
+}
+
+.settings-option-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-option-info strong {
+  font-size: 14px;
+  color: #374151;
+}
+
+.settings-option-info span {
+  font-size: 13px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+.settings-theme-options {
+  display: flex;
+  gap: 10px;
+}
+
+.settings-theme-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border: 1px solid #d1d5db;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #4b5563;
+  cursor: pointer;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+.settings-theme-btn:hover {
+  background: #f9fafb;
+}
+
+.settings-theme-btn.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.settings-toggle {
+  position: relative;
+  width: 48px;
+  min-width: 48px;
+  height: 27px;
+  border: none;
+  border-radius: 30px;
+  background: #d1d5db;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.settings-toggle span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.2s;
+}
+
+.settings-toggle.enabled {
+  background: #2563eb;
+}
+
+.settings-toggle.enabled span {
+  transform: translateX(21px);
+}
+
+.settings-storage-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.settings-storage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid #e5e7eb;
+  border-radius: 11px;
+  background: #f9fafb;
+}
+
+.settings-storage-card span {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.settings-storage-card strong {
+  font-size: 26px;
+  color: #111827;
+}
+
+.settings-storage-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.settings-storage-note svg {
+  min-width: 18px;
+  margin-top: 1px;
+}
+
+.settings-storage-note p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.settings-danger-section {
+  border-color: #fecaca;
+}
+
+.danger-icon {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.settings-reset-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border: 1px solid #dc2626;
+  border-radius: 9px;
+  background: white;
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-reset-btn:hover {
+  background: #fef2f2;
+}
+
+.settings-reset-message {
+  margin: 0;
+  font-size: 13px;
+  color: #15803d;
+}
+
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.settings-footer p {
+  margin: 0;
+}
+
+html[data-theme="dark"] .settings-module {
+  color: #e5e7eb;
+}
+
+html[data-theme="dark"] .settings-section {
+  background: #1f2937;
+  border-color: #374151;
+}
+
+html[data-theme="dark"] .settings-section-heading h3,
+html[data-theme="dark"] .settings-option-info strong,
+html[data-theme="dark"] .settings-storage-card strong {
+  color: #f9fafb;
+}
+
+html[data-theme="dark"] .settings-section-heading p,
+html[data-theme="dark"] .settings-option-info span,
+html[data-theme="dark"] .settings-header p,
+html[data-theme="dark"] .settings-storage-card span {
+  color: #9ca3af;
+}
+
+html[data-theme="dark"] .settings-option-row,
+html[data-theme="dark"] .settings-reset-row {
+  border-top-color: #374151;
+}
+
+html[data-theme="dark"] .settings-theme-btn,
+html[data-theme="dark"] .settings-reset-btn {
+  background: #111827;
+  border-color: #4b5563;
+  color: #d1d5db;
+}
+
+html[data-theme="dark"] .settings-theme-btn.active {
+  background: #1e3a8a;
+  color: #bfdbfe;
+  border-color: #3b82f6;
+}
+
+html[data-theme="dark"] .settings-storage-card {
+  background: #111827;
+  border-color: #374151;
+}
+
+html[data-theme="dark"] .settings-storage-note {
+  background: #064e3b;
+  color: #a7f3d0;
+}
+
+html[data-theme="dark"] .settings-danger-section {
+  border-color: #7f1d1d;
+}
+
+@media (max-width: 900px) {
+  .settings-storage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .settings-header {
+    align-items: flex-start;
+  }
+
+  .settings-section {
+    padding: 17px;
+  }
+
+  .settings-option-row,
+  .settings-reset-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-theme-options {
+    width: 100%;
+  }
+
+  .settings-theme-btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .settings-storage-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .settings-reset-btn {
+    width: 100%;
+  }
+
+  .settings-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -1,0 +1,6 @@
+fastapi==0.165.0
+uvicorn
+sqlalchemy
+pwdlib[argon2]
+PyJWT
+email-validator

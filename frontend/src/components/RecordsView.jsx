@@ -1,0 +1,843 @@
+
+import { useMemo, useState } from "react";
+import {
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  Eye,
+  X,
+  ArrowUpDown,
+} from "lucide-react";
+import { useOpsTrack } from "../context/OpsTrackContext";
+import "../styles/records.css";
+import RecordWorkspace from "./RecordWorkspace";
+
+const types = ["Patch", "Issue", "Task"];
+
+const subTypes = [
+  "Internal",
+  "External",
+  "Meeting",
+  "CSDD Meeting",
+  "State Meeting",
+];
+
+const statuses = [
+  "Open",
+  "In Progress",
+  "Waiting",
+  "Scheduled",
+  "Completed",
+  "Cancelled",
+];
+
+const priorities = ["Critical", "High", "Medium", "Low"];
+
+const emptyForm = {
+  title: "",
+  type: "Task",
+  subType: "",
+  status: "Open",
+  priority: "Medium",
+  startDate: "",
+  dueDate: "",
+  extendedDueDate: "",
+  description: "",
+  assignedTo: "",
+  team: "",
+  contactPerson: "",
+  contactEmail: "",
+  nextAction: "",
+};
+
+export default function RecordsView({
+  initialType = "All",
+  title = "Records",
+}) {
+  const {
+    records,
+    emails,
+    addRecord,
+    updateRecord,
+    deleteRecord,
+    getNextRecordId,
+    addRecordUpdate,
+    sendRecordEmail,
+    selectedRecordId,
+    closeRecord,
+  } = useOpsTrack();
+
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState(
+    types.includes(initialType) ? initialType : "All"
+  );
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [priorityFilter, setPriorityFilter] = useState("All");
+  const [sortNewest, setSortNewest] = useState(true);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [viewRecord, setViewRecord] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const activeRecords = useMemo(
+    () => records.filter((record) => types.includes(record.type)),
+    [records]
+  );
+
+  const filteredRecords = useMemo(() => {
+    return activeRecords
+      .filter((record) => {
+        const text = `${record.title} ${record.id} ${
+          record.description || ""
+        } ${record.assignedTo || ""}`.toLowerCase();
+
+        return (
+          text.includes(search.toLowerCase()) &&
+          (typeFilter === "All" || record.type === typeFilter) &&
+          (statusFilter === "All" || record.status === statusFilter) &&
+          (priorityFilter === "All" || record.priority === priorityFilter)
+        );
+      })
+      .sort((a, b) =>
+        sortNewest
+          ? (b.createdAt || "").localeCompare(a.createdAt || "")
+          : (a.createdAt || "").localeCompare(b.createdAt || "")
+      );
+  }, [
+    activeRecords,
+    search,
+    typeFilter,
+    statusFilter,
+    priorityFilter,
+    sortNewest,
+  ]);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(emptyForm);
+    setModalOpen(true);
+  };
+
+  const openEdit = (record) => {
+    setEditingId(record.id);
+
+    setForm({
+      title: record.title || "",
+      type: types.includes(record.type) ? record.type : "Task",
+      subType: record.subType || "",
+      status: record.status || "Open",
+      priority: record.priority || "Medium",
+      startDate: record.startDate || "",
+      dueDate: record.dueDate || "",
+      extendedDueDate: record.extendedDueDate || "",
+      description: record.description || "",
+      assignedTo: record.assignedTo || "",
+      team: record.team || "",
+      contactPerson: record.contactPerson || "",
+      contactEmail: record.contactEmail || "",
+      nextAction: record.nextAction || "",
+    });
+
+    setModalOpen(true);
+  };
+
+  // CREATE / UPDATE RECORD
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    if (!form.title.trim() || isSaving) return;
+    setIsSaving(true);
+
+    try {
+      if (editingId) {
+        await updateRecord(editingId, {
+          ...form,
+          title: form.title.trim(),
+          updatedAt: new Date().toISOString(),
+        });
+      } else {
+        const record = {
+          ...form,
+          title: form.title.trim(),
+          id: getNextRecordId(form.type),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          updates: [
+            {
+              id: `UPD-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+              author: "Workspace User",
+              note: "Record registered and initial follow-up scheduled.",
+              status: form.status,
+            },
+          ],
+        };
+
+        await addRecord(record);
+      }
+
+      setModalOpen(false);
+      setEditingId(null);
+      setForm(emptyForm);
+    } catch (error) {
+      window.alert(error.message || "Record could not be saved.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // DELETE RECORD
+  const handleDelete = async (record) => {
+    const confirmed = window.confirm(
+      `Delete "${record.title}"? This action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await deleteRecord(record.id);
+    } catch (error) {
+      window.alert(error.message || "Record could not be deleted.");
+    }
+  };
+
+  const resetFilters = () => {
+    setSearch("");
+    setTypeFilter("All");
+    setStatusFilter("All");
+    setPriorityFilter("All");
+  };
+
+  // SEND FOLLOW-UP EMAIL
+  const sendFollowUp = async (record) => {
+    if (!record.contactEmail) {
+      window.alert(
+        "Add a contact email to this record before sending a follow-up."
+      );
+      return;
+    }
+
+    const subject = `Follow-up Required: [${record.id}] ${record.title}`;
+    const deadline = record.extendedDueDate || record.dueDate;
+    const body = `Hello ${record.contactPerson || "there"},\n\nThis is a follow-up regarding the operational item below.\n\nReference: ${record.id}\nSubject: ${record.title}\nCurrent status: ${record.status}\nPriority: ${record.priority}\n${deadline ? `Target date: ${deadline}\n` : ""}\nRequired action: ${record.nextAction || "Please share an update on the current status and next steps."}\n\nPlease reply to this email with the latest update at your earliest convenience.\n\nThank you,\n${record.createdBy || "OpsTrack Operations Team"}\nOpsTrack Operations Workspace`;
+
+    try {
+      await sendRecordEmail({
+        recordId: record.id,
+        to: record.contactEmail,
+        subject,
+        body,
+      });
+
+      await addRecordUpdate(record.id, {
+        author: "Workspace User",
+        note: `Follow-up email sent to ${record.contactEmail}.`,
+        status: "Waiting",
+      });
+
+      window.alert("Follow-up email sent and logged.");
+    } catch (error) {
+      window.alert(
+        error.message || "Email could not be sent. Check SMTP setup."
+      );
+    }
+  };
+
+  const workspaceRecord = selectedRecordId
+    ? records.find((record) => record.id === selectedRecordId)
+    : viewRecord;
+
+  if (workspaceRecord && types.includes(workspaceRecord.type)) {
+    const activeRecord = workspaceRecord;
+
+    return (
+      <RecordWorkspace
+        record={activeRecord}
+        emails={emails}
+        onBack={() => {
+          closeRecord();
+          setViewRecord(null);
+        }}
+        onEdit={() => {
+          closeRecord();
+          setViewRecord(null);
+          openEdit(activeRecord);
+        }}
+        onAddUpdate={() =>
+          addRecordUpdate(activeRecord.id, {
+            author: "Workspace User",
+            note: "Progress update logged from the record workspace.",
+            status: activeRecord.status,
+          })
+        }
+        onEmail={() => sendFollowUp(activeRecord)}
+      />
+    );
+  }
+
+  return (
+    <div className="records-module">
+      <div className="records-header">
+        <div>
+          <h2>{title}</h2>
+          <p>Manage patches, issues and tasks.</p>
+        </div>
+
+        <button className="records-create-button" onClick={openCreate}>
+          <Plus size={18} />
+          Create Record
+        </button>
+      </div>
+
+      <div className="records-type-tabs">
+        {["All", ...types].map((type) => (
+          <button
+            key={type}
+            className={typeFilter === type ? "active" : ""}
+            onClick={() => setTypeFilter(type)}
+          >
+            {type}
+            {type !== "All" && (
+              <span>
+                {activeRecords.filter((r) => r.type === type).length}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="records-toolbar">
+        <div className="records-search">
+          <Search size={18} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search records..."
+          />
+        </div>
+
+        <div className="records-filters">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="All">All Statuses</option>
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {status}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+          >
+            <option value="All">All Priorities</option>
+            {priorities.map((priority) => (
+              <option key={priority} value={priority}>
+                {priority}
+              </option>
+            ))}
+          </select>
+
+          <button
+            className="records-sort-button"
+            onClick={() => setSortNewest((prev) => !prev)}
+            title="Toggle sorting"
+          >
+            <ArrowUpDown size={16} />
+            {sortNewest ? "Newest" : "Oldest"}
+          </button>
+        </div>
+      </div>
+
+      <div className="records-table-wrapper">
+        <table className="records-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Title</th>
+              <th>Type</th>
+              <th>Sub Type</th>
+              <th>Status</th>
+              <th>Priority</th>
+              <th>Assigned To</th>
+              <th>Start Date</th>
+              <th>Due Date</th>
+              <th>Created By</th>
+              <th>Updated By</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {filteredRecords.map((record) => (
+              <tr
+                key={record.id}
+                onClick={() => setViewRecord(record)}
+                className="record-table-row"
+              >
+                <td className="record-id">{record.id}</td>
+
+                <td>
+                  <div className="record-title">{record.title}</div>
+                  {record.description && (
+                    <div className="record-description">
+                      {record.description}
+                    </div>
+                  )}
+                </td>
+
+                <td>{record.type}</td>
+                <td>{record.subType || "—"}</td>
+
+                <td>
+                  <span
+                    className={`record-status status-${(record.status || "open")
+                      .toLowerCase()
+                      .replace(/\s+/g, "-")}`}
+                  >
+                    {record.status}
+                  </span>
+                </td>
+
+                <td>
+                  <span
+                    className={`record-priority priority-${(
+                      record.priority || "medium"
+                    ).toLowerCase()}`}
+                  >
+                    {record.priority}
+                  </span>
+                </td>
+
+                <td>{record.assignedTo || "—"}</td>
+                <td>{record.startDate || "—"}</td>
+                <td>{record.dueDate || "—"}</td>
+                <td>{record.createdBy || "Unknown"}</td>
+                <td>{record.updatedBy || "—"}</td>
+
+                <td>
+                  <div className="record-actions">
+                    <button
+                      title="View"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setViewRecord(record);
+                      }}
+                    >
+                      <Eye size={16} />
+                    </button>
+
+                    <button
+                      title="Edit"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openEdit(record);
+                      }}
+                    >
+                      <Pencil size={16} />
+                    </button>
+
+                    <button
+                      title="Delete"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleDelete(record);
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {filteredRecords.length === 0 && (
+          <div className="records-empty-state">
+            <ClipboardEmpty />
+            <h3>No records found</h3>
+            <p>
+              Create a record or change your filters to see existing records.
+            </p>
+
+            <div className="records-empty-actions">
+              <button onClick={openCreate}>
+                <Plus size={16} />
+                Create Record
+              </button>
+
+              {(search ||
+                statusFilter !== "All" ||
+                priorityFilter !== "All" ||
+                typeFilter !== "All") && (
+                <button
+                  className="records-reset-button"
+                  onClick={resetFilters}
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {modalOpen && (
+        <div className="records-modal-overlay">
+          <div className="records-modal">
+            <div className="records-modal-header">
+              <h3>{editingId ? "Edit Record" : "Create Record"}</h3>
+
+              <button
+                className="records-close-button"
+                onClick={() => setModalOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit}>
+              <div className="records-form-group">
+                <label>Title *</label>
+                <input
+                  required
+                  value={form.title}
+                  onChange={(e) =>
+                    setForm({ ...form, title: e.target.value })
+                  }
+                  placeholder="Enter record title"
+                />
+              </div>
+
+              <div className="records-form-row">
+                <div className="records-form-group">
+                  <label>Type</label>
+                  <select
+                    value={form.type}
+                    onChange={(e) =>
+                      setForm({ ...form, type: e.target.value })
+                    }
+                  >
+                    {types.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="records-form-group">
+                  <label>Sub Type</label>
+                  <select
+                    value={form.subType}
+                    onChange={(e) =>
+                      setForm({ ...form, subType: e.target.value })
+                    }
+                  >
+                    <option value="">Select Sub Type</option>
+                    {subTypes.map((subType) => (
+                      <option key={subType} value={subType}>
+                        {subType}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="records-form-row">
+                <div className="records-form-group">
+                  <label>Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) =>
+                      setForm({ ...form, status: e.target.value })
+                    }
+                  >
+                    {statuses.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="records-form-group">
+                  <label>Priority</label>
+                  <select
+                    value={form.priority}
+                    onChange={(e) =>
+                      setForm({ ...form, priority: e.target.value })
+                    }
+                  >
+                    {priorities.map((priority) => (
+                      <option key={priority} value={priority}>
+                        {priority}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="records-form-row">
+                <div className="records-form-group">
+                  <label>Start Date</label>
+                  <input
+                    type="date"
+                    value={form.startDate}
+                    onChange={(e) =>
+                      setForm({ ...form, startDate: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="records-form-group">
+                  <label>Due Date</label>
+                  <input
+                    type="date"
+                    value={form.dueDate}
+                    onChange={(e) =>
+                      setForm({ ...form, dueDate: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="records-form-group">
+                  <label>Extended Due Date</label>
+                  <input
+                    type="date"
+                    min={form.dueDate || undefined}
+                    value={form.extendedDueDate}
+                    onChange={(e) => setForm({ ...form, extendedDueDate: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {editingId && (
+                <div className="records-form-group">
+                  <label>Assigned To</label>
+                  <input
+                    value={form.assignedTo}
+                    onChange={(e) =>
+                      setForm({ ...form, assignedTo: e.target.value })
+                    }
+                    placeholder="Assignee name"
+                  />
+                </div>
+              )}
+
+              <div className="records-form-row">
+                {editingId && (
+                  <div className="records-form-group">
+                    <label>Team / Department</label>
+                    <input
+                      value={form.team}
+                      onChange={(e) =>
+                        setForm({ ...form, team: e.target.value })
+                      }
+                      placeholder="Core Platform Engineering"
+                    />
+                  </div>
+                )}
+
+                <div className="records-form-group">
+                  <label>Contact Person</label>
+                  <input
+                    value={form.contactPerson}
+                    onChange={(e) =>
+                      setForm({ ...form, contactPerson: e.target.value })
+                    }
+                    placeholder="Stakeholder name"
+                  />
+                </div>
+              </div>
+
+              <div className="records-form-row">
+                <div className="records-form-group">
+                  <label>Contact Email</label>
+                  <input
+                    type="email"
+                    value={form.contactEmail}
+                    onChange={(e) =>
+                      setForm({ ...form, contactEmail: e.target.value })
+                    }
+                    placeholder="contact@company.com"
+                  />
+                </div>
+
+                {editingId && (
+                  <div className="records-form-group">
+                    <label>Next Action</label>
+                    <input
+                      value={form.nextAction}
+                      onChange={(e) =>
+                        setForm({ ...form, nextAction: e.target.value })
+                      }
+                      placeholder="Describe the next follow-up"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="records-form-group">
+                <label>Description</label>
+                <textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) =>
+                    setForm({ ...form, description: e.target.value })
+                  }
+                  placeholder="Describe the record..."
+                />
+              </div>
+
+              <div className="records-modal-actions">
+                <button
+                  type="button"
+                  className="records-cancel-button"
+                  onClick={() => setModalOpen(false)}
+                >
+                  Cancel
+                </button>
+
+                <button type="submit" className="records-submit-button" disabled={isSaving}>
+                  {isSaving ? "Saving..." : editingId ? "Update Record" : "Save Record"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {viewRecord && !modalOpen && (
+        <div className="records-modal-overlay">
+          <div className="records-modal records-view-modal">
+            <div className="records-modal-header">
+              <h3>Record Details</h3>
+              <button
+                className="records-close-button"
+                onClick={() => setViewRecord(null)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="records-detail-list">
+              <div>
+                <label>Record ID</label>
+                <p>{viewRecord.id}</p>
+              </div>
+
+              <div>
+                <label>Title</label>
+                <p>{viewRecord.title}</p>
+              </div>
+
+              <div>
+                <label>Type</label>
+                <p>{viewRecord.type}</p>
+              </div>
+
+              <div>
+                <label>Sub Type</label>
+                <p>{viewRecord.subType || "—"}</p>
+              </div>
+
+              <div>
+                <label>Status</label>
+                <p>{viewRecord.status}</p>
+              </div>
+
+              <div>
+                <label>Priority</label>
+                <p>{viewRecord.priority}</p>
+              </div>
+
+              <div>
+                <label>Assigned To</label>
+                <p>{viewRecord.assignedTo || "—"}</p>
+              </div>
+
+              <div>
+                <label>Start Date</label>
+                <p>{viewRecord.startDate || "—"}</p>
+              </div>
+
+              <div>
+                <label>Due Date</label>
+                <p>{viewRecord.dueDate || "—"}</p>
+              </div>
+
+              <div>
+                <label>Extended Due Date</label>
+                <p>{viewRecord.extendedDueDate || "Not extended"}</p>
+              </div>
+
+              <div>
+                <label>Description</label>
+                <p>{viewRecord.description || "No description"}</p>
+              </div>
+
+              <div>
+                <label>Created</label>
+                <p>
+                  {viewRecord.createdAt
+                    ? new Date(viewRecord.createdAt).toLocaleString()
+                    : "—"}
+                </p>
+              </div>
+
+              <div>
+                <label>Created By</label>
+                <p>{viewRecord.createdBy || "Unknown"}</p>
+              </div>
+
+              <div>
+                <label>Last Updated</label>
+                <p>
+                  {viewRecord.updatedAt
+                    ? new Date(viewRecord.updatedAt).toLocaleString()
+                    : "—"}
+                </p>
+              </div>
+
+              <div>
+                <label>Last Updated By</label>
+                <p>{viewRecord.updatedBy || "—"}</p>
+              </div>
+            </div>
+
+            <div className="records-modal-actions">
+              <button
+                className="records-cancel-button"
+                onClick={() => setViewRecord(null)}
+              >
+                Close
+              </button>
+
+              <button
+                className="records-submit-button"
+                onClick={() => {
+                  setViewRecord(null);
+                  openEdit(viewRecord);
+                }}
+              >
+                Edit Record
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClipboardEmpty() {
+  return <div className="records-empty-icon">📋</div>;
+}

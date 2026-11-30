@@ -1,0 +1,121 @@
+/* Shared page density: applied after module styles to keep the workspace
+   consistent without changing individual page structure or interactions. */
+:root { --page-gap: 14px; --surface-radius: 10px; }
+
+.dashboard-content { padding: 20px; max-width: 1360px; }
+.page-heading { margin-bottom: 16px; padding: 14px; }
+.stats-grid { gap: 12px; margin-bottom: 16px; }
+.stat-card { padding: 14px; }
+.dashboard-grid { gap: 14px; }
+.dashboard-panel { padding: 16px; }
+
+.calendar-module,
+.records-module,
+.followups-module,
+.emails-module,
+.reports-module { gap: var(--page-gap); }
+
+.calendar-toolbar,
+.calendar-controls { gap: 10px; }
+.calendar-controls { padding: 10px 12px; border-radius: var(--surface-radius); }
+.calendar-content-layout { grid-template-columns: minmax(0, 1fr) 270px; gap: 14px; }
+.calendar-surface,
+.upcoming-panel { border-radius: var(--surface-radius); }
+.calendar-weekdays > div { padding: 9px; }
+.month-cell { min-height: 104px; padding: 6px; }
+.cell-date { margin-bottom: 5px; }
+.upcoming-panel { padding: 12px; }
+.upcoming-panel-header { padding-bottom: 10px; }
+.upcoming-day { padding: 10px 0; }
+.upcoming-record { padding: 7px 8px; margin-top: 4px; }
+
+.records-header,
+.followups-header,
+.emails-header,
+.reports-header { gap: 12px; }
+.records-header h2,
+.followups-header h2,
+.emails-header h2,
+.reports-header h2 { margin-bottom: 3px; font-size: 22px; }
+.records-header p,
+.followups-header p,
+.emails-header p,
+.reports-header p { font-size: 13px; }
+.records-create-button,
+.followups-create-button,
+.emails-create-button,
+.report-export-main,
+.report-secondary-btn { min-height: 36px; padding: 8px 12px; }
+.records-type-tabs { gap: 5px; padding-bottom: 7px; }
+.records-type-tabs button { padding: 7px 10px; }
+.records-toolbar,
+.followups-toolbar,
+.emails-toolbar { gap: 10px; }
+.records-search,
+.followups-search,
+.emails-search { min-height: 38px; padding: 8px 10px; }
+.records-filters,
+.emails-filters { gap: 7px; }
+.records-filters select,
+.records-sort-button,
+.followups-toolbar select,
+.emails-filters select { min-height: 36px; padding: 7px 9px; }
+.records-table-wrapper,
+.followups-table-wrapper,
+.emails-table-wrapper,
+.report-table-wrapper { border-radius: var(--surface-radius); }
+.records-table th,
+.followups-table th,
+.emails-table th,
+.report-table th { padding: 10px 12px; }
+.records-table td,
+.followups-table td,
+.emails-table td,
+.report-table td { padding: 10px 12px; }
+.followups-summary,
+.emails-summary,
+.report-stats-grid { gap: 12px; }
+.followups-summary-card,
+.emails-summary-card,
+.report-stat-card { padding: 14px; gap: 6px; border-radius: var(--surface-radius); }
+.followups-summary-card strong,
+.emails-summary-card strong,
+.report-stat-card h3 { font-size: 22px; margin-top: 8px; }
+.followups-empty,
+.emails-empty,
+.workspace-empty { padding: 30px 16px; }
+
+.report-filter-panel { gap: 12px; padding: 14px; border-radius: var(--surface-radius); }
+.reports-section { gap: 12px; }
+.report-analysis-grid { gap: 12px; }
+.report-analysis-card { gap: 12px; padding: 15px; border-radius: var(--surface-radius); }
+
+.workspace-header { gap: 14px; margin-bottom: 16px; }
+.workspace-header h2 { font-size: 22px; margin: 2px 0 4px; }
+.workspace-primary { min-height: 36px; padding: 8px 12px; }
+.workspace-search { min-height: 38px; padding: 8px 10px; margin-bottom: 14px; }
+.contact-grid { gap: 12px; }
+.contact-card { padding: 14px; border-radius: var(--surface-radius); }
+.notice { padding: 12px; }
+.profile-identity,
+.profile-form { padding: 18px; }
+
+@media (max-width: 1100px) {
+  .calendar-content-layout { grid-template-columns: 1fr; }
+  .upcoming-panel { max-width: none; }
+}
+
+@media (max-width: 768px) {
+  .dashboard-content { padding: 16px; }
+  .calendar-module,
+  .records-module,
+  .followups-module,
+  .emails-module,
+  .reports-module { gap: 12px; }
+  .month-cell { min-height: 88px; }
+  .records-header h2,
+  .followups-header h2,
+  .emails-header h2,
+  .reports-header h2,
+  .workspace-header h2 { font-size: 20px; }
+}
