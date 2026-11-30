@@ -359,7 +359,7 @@ function CalendarView({ onOpenRecord }) {
     }));
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
 
     if (
@@ -382,24 +382,28 @@ function CalendarView({ onOpenRecord }) {
 
     const now = new Date().toISOString();
 
-    addRecord({
-      ...newRecord,
-      nextAction: "Complete the scheduled follow-up.",
-      createdAt: now,
-      updatedAt: now,
-      updates: [
-        {
-          id: `UPD-${Date.now()}`,
-          createdAt: now,
-          author: "Workspace User",
-          note: "Record registered and follow-up scheduled.",
-          status: newRecord.status,
-        },
-      ],
-    });
+    try {
+      await addRecord({
+        ...newRecord,
+        nextAction: "Complete the scheduled follow-up.",
+        createdAt: now,
+        updatedAt: now,
+        updates: [
+          {
+            id: `UPD-${Date.now()}`,
+            createdAt: now,
+            author: "Workspace User",
+            note: "Record registered and follow-up scheduled.",
+            status: newRecord.status,
+          },
+        ],
+      });
 
-    setCurrentDate(new Date(`${formData.startDate}T00:00:00`));
-    setModalOpen(false);
+      setCurrentDate(new Date(`${formData.startDate}T00:00:00`));
+      setModalOpen(false);
+    } catch (error) {
+      window.alert(error.message || "Record could not be saved.");
+    }
   }
 
   function recordColor(type) {

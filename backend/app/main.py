@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database.connection import Base, engine
 from app.database.schema_updates import apply_sqlite_compatibility_updates
+from app.core.config import get_cors_origins
 
 # Models - import all models before create_all
 from app.models.user import User
@@ -51,7 +52,7 @@ app = FastAPI(
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

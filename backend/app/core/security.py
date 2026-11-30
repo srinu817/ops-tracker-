@@ -1,15 +1,13 @@
-import os
 import jwt
 
 from datetime import datetime, timedelta, timezone
 from pwdlib import PasswordHash
 
+from app.core.config import get_secret_key
+
 password_hash = PasswordHash.recommended()
 
-SECRET_KEY = os.environ.get(
-    "OPSTRACK_SECRET_KEY",
-    "development-only-secret-change-before-deployment"
-)
+SECRET_KEY = get_secret_key()
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30

@@ -1,6 +1,8 @@
 fastapi==0.165.0
+alembic
 uvicorn
 sqlalchemy
+psycopg[binary]
 pwdlib[argon2]
 PyJWT
 email-validator
