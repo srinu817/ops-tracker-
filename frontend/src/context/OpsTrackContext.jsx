@@ -86,7 +86,7 @@ function mapFrontendRecord(record) {
   return {
     title: record.title,
     type: record.type,
-    sub_type: record.subType ?? record.sub_type ?? null,
+    sub_type: nullableValue(record.subType ?? record.sub_type ?? null),
     state: nullableValue(record.state ?? null),
     department: record.type === "Issue"
       ? nullableValue(record.department ?? null)
