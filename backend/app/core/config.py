@@ -44,7 +44,10 @@ def get_database_url() -> str | None:
 
 
 def get_cors_origins() -> list[str]:
-    origins = os.getenv("CORS_ORIGINS", "http://localhost:5173")
+    origins = os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    )
     return [origin.strip().rstrip("/") for origin in origins.split(",") if origin.strip()]
 
 

@@ -7,9 +7,23 @@ def apply_sqlite_compatibility_updates(engine) -> None:
         return
 
     required_columns = {
-        "records": {"updated_by": "INTEGER", "extended_due_date": "DATE"},
+        "records": {
+            "updated_by": "INTEGER",
+            "state": "VARCHAR(100)",
+            "extended_due_date": "DATE",
+            "due_time": "TIME",
+            "reminder_frequency": "VARCHAR(20)",
+            "reminder_enabled": "BOOLEAN NOT NULL DEFAULT 1",
+        },
         "follow_ups": {"updated_by": "INTEGER"},
         "email_logs": {"updated_by": "INTEGER"},
+        "notifications": {"reminder_delivery_id": "INTEGER"},
+        "reminder_deliveries": {
+            "email_recipient": "VARCHAR(255)",
+            "email_attempted_at": "DATETIME",
+            "email_sent_at": "DATETIME",
+            "email_error": "TEXT",
+        },
     }
 
     with engine.begin() as connection:
@@ -21,3 +35,9 @@ def apply_sqlite_compatibility_updates(engine) -> None:
             for column, column_type in columns.items():
                 if column not in existing:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}"))
+
+        if "notifications" in tables:
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_reminder_notification_user "
+                "ON notifications (reminder_delivery_id, user_id)"
+            ))

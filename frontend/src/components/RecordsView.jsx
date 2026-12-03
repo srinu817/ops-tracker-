@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Plus,
   Search,
@@ -23,12 +23,55 @@ const subTypes = [
   "State Meeting",
 ];
 
+const indianStates = [
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chhattisgarh",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+];
+
+const unionTerritories = [
+  "Andaman and Nicobar Islands",
+  "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Delhi",
+  "Jammu and Kashmir",
+  "Ladakh",
+  "Lakshadweep",
+  "Puducherry",
+];
+
 const statuses = [
   "Open",
   "In Progress",
   "Waiting",
   "Scheduled",
   "Completed",
+  "Closed",
   "Cancelled",
 ];
 
@@ -38,10 +81,14 @@ const emptyForm = {
   title: "",
   type: "Task",
   subType: "",
+  state: "",
   status: "Open",
   priority: "Medium",
   startDate: "",
   dueDate: "",
+  dueTime: "",
+  reminderFrequency: "",
+  reminderEnabled: true,
   extendedDueDate: "",
   description: "",
   assignedTo: "",
@@ -54,6 +101,9 @@ const emptyForm = {
 export default function RecordsView({
   initialType = "All",
   title = "Records",
+  initialSearchValue = "",
+  searchValue,
+  onSearchChange,
 }) {
   const {
     records,
@@ -68,7 +118,9 @@ export default function RecordsView({
     closeRecord,
   } = useOpsTrack();
 
-  const [search, setSearch] = useState("");
+  const [localSearch, setLocalSearch] = useState(initialSearchValue);
+  const search = searchValue ?? localSearch;
+  const updateSearch = onSearchChange ?? setLocalSearch;
   const [typeFilter, setTypeFilter] = useState(
     types.includes(initialType) ? initialType : "All"
   );
@@ -81,6 +133,7 @@ export default function RecordsView({
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
+  const saveInProgress = useRef(false);
 
   const activeRecords = useMemo(
     () => records.filter((record) => types.includes(record.type)),
@@ -92,7 +145,7 @@ export default function RecordsView({
       .filter((record) => {
         const text = `${record.title} ${record.id} ${
           record.description || ""
-        } ${record.assignedTo || ""}`.toLowerCase();
+        } ${record.assignedTo || ""} ${record.state || ""}`.toLowerCase();
 
         return (
           text.includes(search.toLowerCase()) &&
@@ -128,10 +181,14 @@ export default function RecordsView({
       title: record.title || "",
       type: types.includes(record.type) ? record.type : "Task",
       subType: record.subType || "",
+      state: record.state || "",
       status: record.status || "Open",
       priority: record.priority || "Medium",
       startDate: record.startDate || "",
       dueDate: record.dueDate || "",
+      dueTime: record.dueTime || "",
+      reminderFrequency: record.reminderFrequency || "",
+      reminderEnabled: record.reminderEnabled !== false,
       extendedDueDate: record.extendedDueDate || "",
       description: record.description || "",
       assignedTo: record.assignedTo || "",
@@ -148,7 +205,8 @@ export default function RecordsView({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!form.title.trim() || isSaving) return;
+    if (!form.title.trim() || saveInProgress.current) return;
+    saveInProgress.current = true;
     setIsSaving(true);
 
     try {
@@ -185,6 +243,7 @@ export default function RecordsView({
     } catch (error) {
       window.alert(error.message || "Record could not be saved.");
     } finally {
+      saveInProgress.current = false;
       setIsSaving(false);
     }
   };
@@ -205,7 +264,7 @@ export default function RecordsView({
   };
 
   const resetFilters = () => {
-    setSearch("");
+    updateSearch("");
     setTypeFilter("All");
     setStatusFilter("All");
     setPriorityFilter("All");
@@ -314,7 +373,7 @@ export default function RecordsView({
           <Search size={18} />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => updateSearch(e.target.value)}
             placeholder="Search records..."
           />
         </div>
@@ -363,6 +422,7 @@ export default function RecordsView({
               <th>Title</th>
               <th>Type</th>
               <th>Sub Type</th>
+              <th>State / UT</th>
               <th>Status</th>
               <th>Priority</th>
               <th>Assigned To</th>
@@ -394,6 +454,7 @@ export default function RecordsView({
 
                 <td>{record.type}</td>
                 <td>{record.subType || "—"}</td>
+                <td>{record.state || "—"}</td>
 
                 <td>
                   <span
@@ -551,6 +612,34 @@ export default function RecordsView({
                 </div>
               </div>
 
+              <div className="records-form-row records-form-row-single">
+                <div className="records-form-group">
+                  <label>State / Union Territory (optional)</label>
+                  <select
+                    value={form.state}
+                    onChange={(e) =>
+                      setForm({ ...form, state: e.target.value })
+                    }
+                  >
+                    <option value="">Select a state or union territory</option>
+                    <optgroup label="States">
+                      {indianStates.map((state) => (
+                        <option key={state} value={state}>
+                          {state}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Union Territories">
+                      {unionTerritories.map((state) => (
+                        <option key={state} value={state}>
+                          {state}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </div>
+              </div>
+
               <div className="records-form-row">
                 <div className="records-form-group">
                   <label>Status</label>
@@ -616,6 +705,52 @@ export default function RecordsView({
                     value={form.extendedDueDate}
                     onChange={(e) => setForm({ ...form, extendedDueDate: e.target.value })}
                   />
+                </div>
+              </div>
+
+              <div className="records-form-row">
+                <div className="records-form-group">
+                  <label>Due Time</label>
+                  <input
+                    type="time"
+                    value={form.dueTime}
+                    onChange={(e) =>
+                      setForm({ ...form, dueTime: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="records-form-group">
+                  <label>Reminder Frequency</label>
+                  <select
+                    value={form.reminderFrequency}
+                    onChange={(e) =>
+                      setForm({ ...form, reminderFrequency: e.target.value })
+                    }
+                  >
+                    <option value="">Disabled</option>
+                    <option value="1">Every 1 hour</option>
+                    <option value="3">Every 3 hours</option>
+                    <option value="6">Every 6 hours</option>
+                    <option value="12">Every 12 hours</option>
+                    <option value="24">Every 24 hours</option>
+                  </select>
+                </div>
+
+                <div className="records-form-group">
+                  <label>Reminders</label>
+                  <select
+                    value={form.reminderEnabled ? "enabled" : "disabled"}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        reminderEnabled: e.target.value === "enabled",
+                      })
+                    }
+                  >
+                    <option value="enabled">Enabled</option>
+                    <option value="disabled">Disabled</option>
+                  </select>
                 </div>
               </div>
 
@@ -747,6 +882,11 @@ export default function RecordsView({
               <div>
                 <label>Sub Type</label>
                 <p>{viewRecord.subType || "—"}</p>
+              </div>
+
+              <div>
+                <label>State / Union Territory</label>
+                <p>{viewRecord.state || "—"}</p>
               </div>
 
               <div>

@@ -6,6 +6,8 @@ from sqlalchemy import (
     Text,
     DateTime,
     Date,
+    Time,
+    Boolean,
     ForeignKey,
 )
 from sqlalchemy.sql import func
@@ -25,6 +27,7 @@ class Record(Base):
     # Record classification
     type = Column(String(50), default="Task", nullable=False)
     sub_type = Column(String(100), nullable=True)
+    state = Column(String(100), nullable=True)
 
     # Status and priority
     status = Column(String(50), default="Open", nullable=False)
@@ -33,6 +36,9 @@ class Record(Base):
     # Dates
     start_date = Column(Date, nullable=True)
     due_date = Column(Date, nullable=True)
+    due_time = Column(Time(timezone=False), nullable=True)
+    reminder_frequency = Column(String(20), nullable=True)
+    reminder_enabled = Column(Boolean, nullable=False, default=True)
     # Keeps the original commitment date intact when a deadline is extended.
     extended_due_date = Column(Date, nullable=True)
 

@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bell, Mail, Plus, Search, Trash2 } from "lucide-react";
-import { useOpsTrack } from "../context/OpsTrackContext";
+import { apiRequest } from "../services/api";
 
 const contacts = [
   { name: "Maya Patel", email: "maya.patel@northstar.example", team: "Platform", role: "Engineering Manager" },
@@ -18,13 +18,46 @@ export function ContactsView() {
 }
 
 export function NotificationsView() {
-  const { records, followUps } = useOpsTrack();
-  const today = new Date().toISOString().slice(0, 10);
-  const notifications = [
-    ...followUps.filter((item) => item.status !== "Completed" && item.dueDate <= today).map((item) => ({ title: item.dueDate < today ? "Follow-up overdue" : "Follow-up due today", detail: `${item.title} · ${item.recordId || "Unlinked"}`, urgent: item.dueDate < today })),
-    ...records.filter((record) => record.status === "Waiting").map((record) => ({ title: "Waiting for response", detail: `${record.id} · ${record.title}`, urgent: false })),
-  ];
-  return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">ACTIVITY CENTER</span><h2>Notifications</h2><p>Follow-ups, changes and items requiring attention.</p></div></header><div className="notification-list">{notifications.length ? notifications.map((notice, index) => <article className={`notice ${notice.urgent ? "notice-urgent" : ""}`} key={`${notice.title}-${index}`}><Bell size={19} /><div><h3>{notice.title}</h3><p>{notice.detail}</p></div><span>New</span></article>) : <div className="workspace-empty"><Bell size={28} /><h3>You’re all caught up</h3><p>New follow-up and record activity will appear here.</p></div>}</div></section>;
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadNotifications() {
+      try {
+        const items = await apiRequest("/notifications/");
+        if (mounted) setNotifications(items);
+      } catch (error) {
+        console.error("Failed to load notifications:", error);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+
+    loadNotifications();
+    const interval = window.setInterval(loadNotifications, 30000);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const markRead = async (notification) => {
+    if (notification.is_read) return;
+    await apiRequest(`/notifications/${notification.id}/read`, { method: "PATCH" });
+    setNotifications((items) =>
+      items.map((item) => item.id === notification.id ? { ...item, is_read: true } : item)
+    );
+  };
+
+  const markAllRead = async () => {
+    await apiRequest("/notifications/read-all", { method: "PATCH" });
+    setNotifications((items) => items.map((item) => ({ ...item, is_read: true })));
+  };
+
+  return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">ACTIVITY CENTER</span><h2>Notifications</h2><p>Due-date reminders and items requiring attention.</p></div>{notifications.some((item) => !item.is_read) && <button className="workspace-primary" onClick={markAllRead}>Mark all read</button>}</header><div className="notification-list">{loading ? <div className="workspace-empty"><p>Loading notifications...</p></div> : notifications.length ? notifications.map((notice) => <article className={`notice ${!notice.is_read ? "notice-urgent" : ""}`} key={notice.id} onClick={() => markRead(notice)}><Bell size={19} /><div><h3>{notice.title}</h3><p>{notice.message}</p><small>{notice.created_at ? new Date(notice.created_at).toLocaleString() : ""}</small></div><span>{notice.is_read ? "Read" : "New"}</span></article>) : <div className="workspace-empty"><Bell size={28} /><h3>You’re all caught up</h3><p>New reminder activity will appear here.</p></div>}</div></section>;
 }
 
 export function ProfileView({ user }) {

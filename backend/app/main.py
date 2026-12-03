@@ -1,5 +1,8 @@
 
 from contextlib import asynccontextmanager
+import logging
+import threading
+import time
 
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +19,7 @@ from app.models.audit_log import AuditLog
 from app.models.contact import Contact
 from app.models.follow_up import FollowUp
 from app.models.email_log import EmailLog
+from app.models.reminder_delivery import ReminderDelivery
 
 # Routes
 from app.routes.auth import router as auth_router
@@ -29,6 +33,22 @@ from app.routes.follow_ups import router as follow_ups_router
 # Authentication
 from app.core.dependencies import get_current_user
 from app.schemas.auth import UserResponse
+from app.database.connection import SessionLocal
+from app.services.notification_service import process_due_reminders
+
+
+logger = logging.getLogger(__name__)
+
+
+def run_reminder_worker(stop_event: threading.Event) -> None:
+    while not stop_event.wait(10):
+        db = SessionLocal()
+        try:
+            process_due_reminders(db)
+        except Exception as exc:
+            logger.exception("Reminder worker failed: %s", exc)
+        finally:
+            db.close()
 
 
 @asynccontextmanager
@@ -38,7 +58,19 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     apply_sqlite_compatibility_updates(engine)
 
-    yield
+    stop_event = threading.Event()
+    worker = threading.Thread(
+        target=run_reminder_worker,
+        args=(stop_event,),
+        name="opstrack-reminder-worker",
+        daemon=True,
+    )
+    worker.start()
+
+    try:
+        yield
+    finally:
+        stop_event.set()
 
 
 app = FastAPI(

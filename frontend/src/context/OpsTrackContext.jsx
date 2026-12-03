@@ -47,12 +47,16 @@ function mapBackendRecord(record) {
     title: record.title || "",
     type: record.type || "Other",
     subType: record.sub_type || "",
+    state: record.state || "",
 
     status: record.status || "Open",
     priority: record.priority || "Medium",
 
     startDate: record.start_date || "",
     dueDate: record.due_date || "",
+    dueTime: record.due_time || "",
+    reminderFrequency: record.reminder_frequency || "",
+    reminderEnabled: record.reminder_enabled !== false,
     extendedDueDate: record.extended_due_date || "",
 
     description: record.description || "",
@@ -77,16 +81,23 @@ function mapBackendRecord(record) {
 // Convert frontend fields into backend field names.
 function mapFrontendRecord(record) {
   const nullableDate = (value) => value || null;
+  const nullableValue = (value) => (value === "" ? null : value);
   return {
     title: record.title,
     type: record.type,
     sub_type: record.subType ?? record.sub_type ?? null,
+    state: nullableValue(record.state ?? null),
     description: record.description ?? null,
     status: record.status,
     priority: record.priority,
 
     start_date: nullableDate(record.startDate ?? record.start_date),
     due_date: nullableDate(record.dueDate ?? record.due_date),
+    due_time: nullableValue(record.dueTime ?? record.due_time ?? null),
+    reminder_frequency: nullableValue(
+      record.reminderFrequency ?? record.reminder_frequency ?? null
+    ),
+    reminder_enabled: record.reminderEnabled ?? record.reminder_enabled ?? true,
     extended_due_date: nullableDate(record.extendedDueDate ?? record.extended_due_date),
 
     assigned_to: record.assignedTo ?? record.assigned_to ?? null,

@@ -9,6 +9,7 @@ from app.models.user import User
 from app.schemas.record import RecordCreate, RecordUpdate, RecordResponse
 from app.core.dependencies import get_current_user
 from app.services.audit_service import log_activity
+from app.services.notification_service import reschedule_record_reminders
 
 router = APIRouter(prefix="/api/records", tags=["Records"])
 
@@ -34,10 +35,14 @@ def record_to_dict(record):
         "description": record.description,
         "type": record.type,
         "sub_type": record.sub_type,
+        "state": record.state,
         "status": record.status,
         "priority": record.priority,
         "start_date": str(record.start_date) if record.start_date else None,
         "due_date": str(record.due_date) if record.due_date else None,
+        "due_time": record.due_time.isoformat() if record.due_time else None,
+        "reminder_frequency": record.reminder_frequency,
+        "reminder_enabled": bool(record.reminder_enabled),
         "extended_due_date": str(record.extended_due_date) if record.extended_due_date else None,
         "assigned_to": record.assigned_to,
         "team": record.team,
@@ -66,10 +71,14 @@ def create_record(
         description=request.description,
         type=request.type,
         sub_type=request.sub_type,
+        state=request.state.value if request.state else None,
         status=request.status,
         priority=request.priority,
         start_date=request.start_date,
         due_date=request.due_date,
+        due_time=request.due_time,
+        reminder_frequency=request.reminder_frequency,
+        reminder_enabled=request.reminder_enabled,
         extended_due_date=request.extended_due_date,
         assigned_to=request.assigned_to,
         team=request.team,
@@ -155,10 +164,18 @@ def update_record(
         old_data = record_to_dict(record)
 
         update_data = request.model_dump(exclude_unset=True)
+        if update_data.get("state") is not None:
+            update_data["state"] = update_data["state"].value
+        reminder_fields_changed = any(
+            field in update_data
+            for field in ("due_date", "due_time", "reminder_frequency", "reminder_enabled", "status")
+        )
 
         for field, value in update_data.items():
             setattr(record, field, value)
         record.updated_by = current_user.id
+        if reminder_fields_changed:
+            reschedule_record_reminders(db, record)
 
         db.flush()
 

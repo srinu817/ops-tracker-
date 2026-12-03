@@ -2,12 +2,7 @@
    consistent without changing individual page structure or interactions. */
 :root { --page-gap: 14px; --surface-radius: 10px; }
 
-.dashboard-content { padding: 20px; max-width: 1360px; }
 .page-heading { margin-bottom: 16px; padding: 14px; }
-.stats-grid { gap: 12px; margin-bottom: 16px; }
-.stat-card { padding: 14px; }
-.dashboard-grid { gap: 14px; }
-.dashboard-panel { padding: 16px; }
 
 .calendar-module,
 .records-module,
@@ -106,7 +101,6 @@
 }
 
 @media (max-width: 768px) {
-  .dashboard-content { padding: 16px; }
   .calendar-module,
   .records-module,
   .followups-module,

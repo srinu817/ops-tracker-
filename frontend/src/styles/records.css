@@ -401,6 +401,10 @@
   gap: 14px;
 }
 
+.records-form-row-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .records-modal-actions {
   display: flex;
   justify-content: flex-end;

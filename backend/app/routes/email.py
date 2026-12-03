@@ -3,10 +3,7 @@
 Configure the SMTP_* environment variables on the machine that runs the API.
 Never commit an app password or a .env file containing credentials.
 """
-import os
-import smtplib
 from datetime import date, datetime
-from email.message import EmailMessage
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -19,6 +16,11 @@ from app.database.connection import get_db
 from app.models.email_log import EmailLog
 from app.models.record import Record
 from app.services.audit_service import log_activity
+from app.services.email_service import (
+    EmailDeliveryError,
+    EmailServiceNotConfigured,
+    send_email_message,
+)
 
 router = APIRouter(prefix="/api/emails", tags=["Emails"])
 
@@ -124,31 +126,22 @@ def delete_email(email_id: int, db: Session = Depends(get_db), current_user: Use
 @router.post("/send", response_model=EmailResponse, status_code=status.HTTP_201_CREATED)
 def send_email(payload: SendEmailRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     ensure_record_access(payload.record_id, db, current_user)
-    host = os.getenv("SMTP_HOST")
-    username = os.getenv("SMTP_USERNAME")
-    password = os.getenv("SMTP_PASSWORD")
-    sender = os.getenv("SMTP_FROM", username or "")
-    port = int(os.getenv("SMTP_PORT", "587"))
-
-    if not all([host, username, password, sender]):
+    try:
+        send_email_message(
+            to=str(payload.to),
+            subject=payload.subject,
+            body=payload.body,
+        )
+    except EmailServiceNotConfigured as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email delivery is not configured. Set SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, and SMTP_FROM on the API host.",
-        )
-
-    message = EmailMessage()
-    message["From"] = sender
-    message["To"] = str(payload.to)
-    message["Subject"] = payload.subject
-    message.set_content(payload.body)
-
-    try:
-        with smtplib.SMTP(host, port, timeout=15) as server:
-            server.starttls()
-            server.login(username, password)
-            server.send_message(message)
-    except (OSError, smtplib.SMTPException) as error:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Email delivery failed. Check the SMTP configuration.") from error
+            detail=str(error),
+        ) from error
+    except EmailDeliveryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(error),
+        ) from error
 
     item = EmailLog(record_id=payload.record_id, owner_id=current_user.id, recipient=str(payload.to), subject=payload.subject, body=payload.body, direction="Outgoing", status="Sent", email_date=date.today())
     try:

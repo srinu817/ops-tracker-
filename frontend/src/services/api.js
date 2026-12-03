@@ -1,7 +1,33 @@
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
-).replace(/\/$/, "");
+  import.meta.env.VITE_API_BASE_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+function getErrorMessage(detail, status) {
+  if (typeof detail === "string" && detail) {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    const messages = detail.map((error) => {
+      const location = Array.isArray(error.loc)
+        ? error.loc.filter((part) => part !== "body").join(".")
+        : "";
+      return location ? `${location}: ${error.msg}` : error.msg;
+    }).filter(Boolean);
+
+    if (messages.length) {
+      return messages.join("; ");
+    }
+  }
+
+  if (detail && typeof detail === "object" && detail.message) {
+    return detail.message;
+  }
+
+  return `API request failed (${status})`;
+}
 
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem("access_token");
@@ -10,13 +36,12 @@ export async function apiRequest(endpoint, options = {}) {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(options.headers || {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
     },
   });
 
   const responseText = await response.text();
-
   let data = null;
 
   if (responseText) {
@@ -28,9 +53,7 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(
-      data?.detail || `API request failed (${response.status})`
-    );
+    throw new Error(getErrorMessage(data?.detail, response.status));
   }
 
   return data;
