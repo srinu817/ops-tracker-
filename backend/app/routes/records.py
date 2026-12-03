@@ -7,6 +7,7 @@ from app.models.record import Record
 from app.models.follow_up import FollowUp
 from app.models.user import User
 from app.schemas.record import RecordCreate, RecordUpdate, RecordResponse
+from app.schemas.common import RECORD_STATUSES, RECORD_SUBTYPES
 from app.core.dependencies import get_current_user
 from app.services.audit_service import log_activity
 from app.services.notification_service import reschedule_record_reminders
@@ -36,6 +37,7 @@ def record_to_dict(record):
         "type": record.type,
         "sub_type": record.sub_type,
         "state": record.state,
+        "department": record.department,
         "status": record.status,
         "priority": record.priority,
         "start_date": str(record.start_date) if record.start_date else None,
@@ -66,12 +68,19 @@ def create_record(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if request.type == "Issue" and not request.department:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Department is required for Issues.",
+        )
+
     new_record = Record(
         title=request.title,
         description=request.description,
         type=request.type,
         sub_type=request.sub_type,
         state=request.state.value if request.state else None,
+        department=request.department if request.type == "Issue" else None,
         status=request.status,
         priority=request.priority,
         start_date=request.start_date,
@@ -166,6 +175,40 @@ def update_record(
         update_data = request.model_dump(exclude_unset=True)
         if update_data.get("state") is not None:
             update_data["state"] = update_data["state"].value
+        if (
+            "status" in update_data
+            and update_data["status"] not in RECORD_STATUSES
+            and update_data["status"] != record.status
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose a supported status. Existing historical statuses may be kept unchanged.",
+            )
+        if (
+            "sub_type" in update_data
+            and update_data["sub_type"] is not None
+            and update_data["sub_type"] not in RECORD_SUBTYPES
+            and update_data["sub_type"] != record.sub_type
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose a supported subtype. Existing historical subtypes may be kept unchanged.",
+            )
+
+        target_type = update_data.get("type", record.type)
+        target_department = update_data.get("department", record.department)
+        if target_type == "Issue":
+            if (
+                (record.type != "Issue" or "department" in update_data)
+                and not target_department
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Department is required for Issues.",
+                )
+        else:
+            update_data["department"] = None
+
         reminder_fields_changed = any(
             field in update_data
             for field in ("due_date", "due_time", "reminder_frequency", "reminder_enabled", "status")

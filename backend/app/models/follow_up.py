@@ -13,6 +13,7 @@ class FollowUp(Base):
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     title = Column(String(200), nullable=False)
     due_date = Column(Date, nullable=True)
+    department = Column(String(50), nullable=True)
     status = Column(String(50), nullable=False, default="Pending")
     priority = Column(String(50), nullable=False, default="Medium")
     notes = Column(Text, nullable=True)

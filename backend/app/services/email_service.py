@@ -45,13 +45,16 @@ def send_email_message(
         "SMTP_USE_TLS": use_tls_value,
     }
     missing_settings = [
-        name for name, value in required_settings.items() if not value
+        name
+        for name, value in required_settings.items()
+        if value is None or not value.strip()
     ]
     if missing_settings:
         raise EmailServiceNotConfigured(
-            "Email delivery is not configured. Set the required SMTP settings: "
+            "Email delivery is not configured. Missing SMTP settings: "
             + ", ".join(missing_settings)
-            + "."
+            + ". Set them in the Render API service environment or in "
+            "backend/.env for local development."
         )
 
     try:

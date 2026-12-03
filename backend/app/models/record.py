@@ -28,6 +28,7 @@ class Record(Base):
     type = Column(String(50), default="Task", nullable=False)
     sub_type = Column(String(100), nullable=True)
     state = Column(String(100), nullable=True)
+    department = Column(String(50), nullable=True)
 
     # Status and priority
     status = Column(String(50), default="Open", nullable=False)

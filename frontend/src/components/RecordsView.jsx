@@ -10,18 +10,16 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
+import {
+  DEPARTMENTS,
+  RECORD_STATUS_FILTERS,
+  RECORD_STATUS_OPTIONS,
+  RECORD_SUBTYPES,
+} from "../constants/recordOptions";
 import "../styles/records.css";
 import RecordWorkspace from "./RecordWorkspace";
 
 const types = ["Patch", "Issue", "Task"];
-
-const subTypes = [
-  "Internal",
-  "External",
-  "Meeting",
-  "CSDD Meeting",
-  "State Meeting",
-];
 
 const indianStates = [
   "Andhra Pradesh",
@@ -65,16 +63,6 @@ const unionTerritories = [
   "Puducherry",
 ];
 
-const statuses = [
-  "Open",
-  "In Progress",
-  "Waiting",
-  "Scheduled",
-  "Completed",
-  "Closed",
-  "Cancelled",
-];
-
 const priorities = ["Critical", "High", "Medium", "Low"];
 
 const emptyForm = {
@@ -82,6 +70,7 @@ const emptyForm = {
   type: "Task",
   subType: "",
   state: "",
+  department: "",
   status: "Open",
   priority: "Medium",
   startDate: "",
@@ -167,6 +156,10 @@ export default function RecordsView({
     priorityFilter,
     sortNewest,
   ]);
+  const showDepartmentColumn =
+    typeFilter === "Issue" ||
+    (typeFilter === "All" &&
+      filteredRecords.some((record) => record.type === "Issue"));
 
   const openCreate = () => {
     setEditingId(null);
@@ -182,6 +175,7 @@ export default function RecordsView({
       type: types.includes(record.type) ? record.type : "Task",
       subType: record.subType || "",
       state: record.state || "",
+      department: record.department || "",
       status: record.status || "Open",
       priority: record.priority || "Medium",
       startDate: record.startDate || "",
@@ -384,7 +378,7 @@ export default function RecordsView({
             onChange={(e) => setStatusFilter(e.target.value)}
           >
             <option value="All">All Statuses</option>
-            {statuses.map((status) => (
+            {RECORD_STATUS_FILTERS.map((status) => (
               <option key={status} value={status}>
                 {status}
               </option>
@@ -423,6 +417,7 @@ export default function RecordsView({
               <th>Type</th>
               <th>Sub Type</th>
               <th>State / UT</th>
+              {showDepartmentColumn && <th>Department</th>}
               <th>Status</th>
               <th>Priority</th>
               <th>Assigned To</th>
@@ -455,6 +450,11 @@ export default function RecordsView({
                 <td>{record.type}</td>
                 <td>{record.subType || "—"}</td>
                 <td>{record.state || "—"}</td>
+                {showDepartmentColumn && (
+                  <td>
+                    {record.type === "Issue" ? record.department || "—" : "—"}
+                  </td>
+                )}
 
                 <td>
                   <span
@@ -582,9 +582,14 @@ export default function RecordsView({
                   <label>Type</label>
                   <select
                     value={form.type}
-                    onChange={(e) =>
-                      setForm({ ...form, type: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const type = e.target.value;
+                      setForm({
+                        ...form,
+                        type,
+                        department: type === "Issue" ? form.department : "",
+                      });
+                    }}
                   >
                     {types.map((type) => (
                       <option key={type} value={type}>
@@ -603,7 +608,13 @@ export default function RecordsView({
                     }
                   >
                     <option value="">Select Sub Type</option>
-                    {subTypes.map((subType) => (
+                    {form.subType &&
+                      !RECORD_SUBTYPES.includes(form.subType) && (
+                        <option value={form.subType}>
+                          Existing subtype: {form.subType}
+                        </option>
+                      )}
+                    {RECORD_SUBTYPES.map((subType) => (
                       <option key={subType} value={subType}>
                         {subType}
                       </option>
@@ -611,6 +622,26 @@ export default function RecordsView({
                   </select>
                 </div>
               </div>
+
+              {form.type === "Issue" && (
+                <div className="records-form-group">
+                  <label>Department *</label>
+                  <select
+                    required
+                    value={form.department}
+                    onChange={(e) =>
+                      setForm({ ...form, department: e.target.value })
+                    }
+                  >
+                    <option value="">Select Department</option>
+                    {DEPARTMENTS.map((department) => (
+                      <option key={department} value={department}>
+                        {department}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="records-form-row records-form-row-single">
                 <div className="records-form-group">
@@ -649,7 +680,13 @@ export default function RecordsView({
                       setForm({ ...form, status: e.target.value })
                     }
                   >
-                    {statuses.map((status) => (
+                    {editingId &&
+                      !RECORD_STATUS_OPTIONS.includes(form.status) && (
+                        <option value={form.status}>
+                          Existing status: {form.status}
+                        </option>
+                      )}
+                    {RECORD_STATUS_OPTIONS.map((status) => (
                       <option key={status} value={status}>
                         {status}
                       </option>
@@ -883,6 +920,13 @@ export default function RecordsView({
                 <label>Sub Type</label>
                 <p>{viewRecord.subType || "—"}</p>
               </div>
+
+              {viewRecord.type === "Issue" && (
+                <div>
+                  <label>Department</label>
+                  <p>{viewRecord.department || "—"}</p>
+                </div>
+              )}
 
               <div>
                 <label>State / Union Territory</label>

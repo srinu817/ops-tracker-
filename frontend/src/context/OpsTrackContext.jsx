@@ -48,6 +48,7 @@ function mapBackendRecord(record) {
     type: record.type || "Other",
     subType: record.sub_type || "",
     state: record.state || "",
+    department: record.department || "",
 
     status: record.status || "Open",
     priority: record.priority || "Medium",
@@ -87,6 +88,9 @@ function mapFrontendRecord(record) {
     type: record.type,
     sub_type: record.subType ?? record.sub_type ?? null,
     state: nullableValue(record.state ?? null),
+    department: record.type === "Issue"
+      ? nullableValue(record.department ?? null)
+      : null,
     description: record.description ?? null,
     status: record.status,
     priority: record.priority,
@@ -119,7 +123,7 @@ function getBackendId(record) {
 
 function mapBackendFollowUp(item, records) {
   const record = records.find((entry) => entry.backendId === item.record_id);
-  return { id: `FU-${item.id}`, backendId: item.id, recordId: record?.id || "", title: item.title || "", dueDate: item.due_date || "", status: item.status || "Pending", priority: item.priority || "Medium", notes: item.notes || "", createdAt: item.created_at, updatedAt: item.updated_at, createdBy: item.created_by_name || "Unknown", updatedBy: item.updated_by_name || "—" };
+  return { id: `FU-${item.id}`, backendId: item.id, recordId: record?.id || "", title: item.title || "", dueDate: item.due_date || "", department: item.department || "", status: item.status || "Pending", priority: item.priority || "Medium", notes: item.notes || "", createdAt: item.created_at, updatedAt: item.updated_at, createdBy: item.created_by_name || "Unknown", updatedBy: item.updated_by_name || "—" };
 }
 
 function mapBackendEmail(item, records) {
@@ -435,7 +439,7 @@ export function OpsTrackProvider({ children }) {
 
   const addFollowUp = async (followUp) => {
     const record = data.records.find((item) => item.id === followUp.recordId);
-    const response = await apiRequest("/api/follow-ups/", { method: "POST", body: JSON.stringify({ record_id: record?.backendId ?? null, title: followUp.title, due_date: followUp.dueDate || null, status: followUp.status, priority: followUp.priority, notes: followUp.notes || null }) });
+    const response = await apiRequest("/api/follow-ups/", { method: "POST", body: JSON.stringify({ record_id: record?.backendId ?? null, title: followUp.title, due_date: followUp.dueDate || null, department: followUp.department, status: followUp.status, priority: followUp.priority, notes: followUp.notes || null }) });
     const saved = mapBackendFollowUp(response, data.records);
     setData((prev) => ({ ...prev, followUps: [...prev.followUps, saved] }));
     return saved;
@@ -445,7 +449,7 @@ export function OpsTrackProvider({ children }) {
     const existing = data.followUps.find((item) => item.id === id);
     if (!existing?.backendId) throw new Error("Follow-up not found.");
     const merged = { ...existing, ...updates }; const record = data.records.find((item) => item.id === merged.recordId);
-    const response = await apiRequest(`/api/follow-ups/${existing.backendId}`, { method: "PUT", body: JSON.stringify({ record_id: record?.backendId ?? null, title: merged.title, due_date: merged.dueDate || null, status: merged.status, priority: merged.priority, notes: merged.notes || null }) });
+    const response = await apiRequest(`/api/follow-ups/${existing.backendId}`, { method: "PUT", body: JSON.stringify({ record_id: record?.backendId ?? null, title: merged.title, due_date: merged.dueDate || null, department: merged.department || null, status: merged.status, priority: merged.priority, notes: merged.notes || null }) });
     const saved = mapBackendFollowUp(response, data.records);
     setData((prev) => ({ ...prev, followUps: prev.followUps.map((item) => item.id === id ? saved : item) }));
     return saved;

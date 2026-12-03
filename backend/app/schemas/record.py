@@ -4,6 +4,8 @@ from datetime import datetime, date, time
 from enum import Enum
 from typing import Optional
 
+from app.schemas.common import Department, RecordStatus, RecordSubType
+
 
 class IndiaStateRegion(str, Enum):
     ANDHRA_PRADESH = "Andhra Pradesh"
@@ -49,10 +51,11 @@ class RecordCreate(BaseModel):
     description: Optional[str] = None
 
     type: str = "Task"
-    sub_type: Optional[str] = None
+    sub_type: Optional[RecordSubType] = None
     state: Optional[IndiaStateRegion] = None
+    department: Optional[Department] = None
 
-    status: str = "Open"
+    status: RecordStatus = "Open"
     priority: str = "Medium"
 
     start_date: Optional[date] = None
@@ -78,6 +81,7 @@ class RecordUpdate(BaseModel):
     type: Optional[str] = None
     sub_type: Optional[str] = None
     state: Optional[IndiaStateRegion] = None
+    department: Optional[Department] = None
 
     status: Optional[str] = None
     priority: Optional[str] = None
@@ -106,6 +110,7 @@ class RecordResponse(BaseModel):
     type: str
     sub_type: Optional[str] = None
     state: Optional[IndiaStateRegion] = None
+    department: Optional[Department] = None
 
     status: str
     priority: str

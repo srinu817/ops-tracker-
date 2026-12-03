@@ -9,12 +9,14 @@ import {
   X,
 } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
+import { DEPARTMENTS } from "../constants/recordOptions";
 import "../styles/followups.css";
 
 const emptyForm = {
   recordId: "",
   title: "",
   dueDate: "",
+  department: "",
   status: "Pending",
   priority: "Medium",
   notes: "",
@@ -62,6 +64,7 @@ export default function FollowUpsView() {
       recordId: item.recordId || "",
       title: item.title || "",
       dueDate: item.dueDate || "",
+      department: item.department || "",
       status: item.status || "Pending",
       priority: item.priority || "Medium",
       notes: item.notes || "",
@@ -182,6 +185,7 @@ export default function FollowUpsView() {
               <th>Follow-up</th>
               <th>Related Record</th>
               <th>Due Date</th>
+              <th>Department</th>
               <th>Priority</th>
               <th>Status</th>
               <th>Actions</th>
@@ -208,6 +212,8 @@ export default function FollowUpsView() {
                     )}
                   </span>
                 </td>
+
+                <td>{item.department || "—"}</td>
 
                 <td>
                   <span
@@ -334,6 +340,24 @@ export default function FollowUpsView() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="followups-form-group">
+                <label>Department *</label>
+                <select
+                  required
+                  value={form.department}
+                  onChange={(e) =>
+                    setForm({ ...form, department: e.target.value })
+                  }
+                >
+                  <option value="">Select Department</option>
+                  {DEPARTMENTS.map((department) => (
+                    <option key={department} value={department}>
+                      {department}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="followups-form-group">

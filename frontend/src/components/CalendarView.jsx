@@ -10,18 +10,14 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
+import {
+  DEPARTMENTS,
+  RECORD_STATUS_FILTERS,
+  RECORD_STATUS_OPTIONS,
+} from "../constants/recordOptions";
 
 const views = ["Month", "Week", "Day", "Agenda"];
 const types = ["Patch", "Issue", "Task"];
-
-const statuses = [
-  "Open",
-  "In Progress",
-  "Waiting",
-  "Scheduled",
-  "Completed",
-  "Cancelled",
-];
 
 const priorities = ["Critical", "High", "Medium", "Low"];
 
@@ -76,6 +72,7 @@ function CalendarView({ onOpenRecord }) {
   const [formData, setFormData] = useState({
     title: "",
     type: "Task",
+    department: "",
     status: "Open",
     priority: "Medium",
     startDate: dateKey(new Date()),
@@ -353,10 +350,13 @@ function CalendarView({ onOpenRecord }) {
   function handleFormChange(e) {
     const { name, value } = e.target;
 
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+    setFormData((prev) => {
+      const next = { ...prev, [name]: value };
+      if (name === "type" && value !== "Issue") {
+        next.department = "";
+      }
+      return next;
+    });
   }
 
   async function handleSubmit(e) {
@@ -366,6 +366,7 @@ function CalendarView({ onOpenRecord }) {
       !formData.title.trim() ||
       !formData.startDate ||
       !formData.dueDate ||
+      (formData.type === "Issue" && !formData.department) ||
       formData.dueDate < formData.startDate
     ) {
       return;
@@ -373,6 +374,7 @@ function CalendarView({ onOpenRecord }) {
 
     const newRecord = {
       ...formData,
+      department: formData.type === "Issue" ? formData.department : null,
       id: getNextRecordId(formData.type),
       title: formData.title.trim(),
       date: formData.dueDate,
@@ -759,7 +761,7 @@ function CalendarView({ onOpenRecord }) {
           >
             <option value="All">All Statuses</option>
 
-            {statuses.map((status) => (
+            {RECORD_STATUS_FILTERS.map((status) => (
               <option value={status} key={status}>
                 {status}
               </option>
@@ -858,7 +860,7 @@ function CalendarView({ onOpenRecord }) {
                     value={formData.status}
                     onChange={handleFormChange}
                   >
-                    {statuses.map((status) => (
+                    {RECORD_STATUS_OPTIONS.map((status) => (
                       <option key={status} value={status}>
                         {status}
                       </option>
@@ -866,6 +868,25 @@ function CalendarView({ onOpenRecord }) {
                   </select>
                 </div>
               </div>
+
+              {formData.type === "Issue" && (
+                <div className="calendar-form-group">
+                  <label>Department *</label>
+                  <select
+                    name="department"
+                    value={formData.department}
+                    onChange={handleFormChange}
+                    required
+                  >
+                    <option value="">Select Department</option>
+                    {DEPARTMENTS.map((department) => (
+                      <option key={department} value={department}>
+                        {department}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="calendar-form-row">
                 <div className="calendar-form-group">
