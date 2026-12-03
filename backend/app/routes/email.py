@@ -1,7 +1,7 @@
-"""Optional SMTP delivery endpoint for OpsTrack.
+"""Transactional email endpoint for OpsTrack.
 
-Configure the SMTP_* environment variables on the machine that runs the API.
-Never commit an app password or a .env file containing credentials.
+Configure BREVO_API_KEY and the sender settings on the machine that runs the
+API. Never commit an API key or a .env file containing credentials.
 """
 from datetime import date, datetime
 
