@@ -3,7 +3,10 @@ from contextlib import asynccontextmanager
 import logging
 import threading
 import time
+from pathlib import Path
 
+from alembic import command as alembic_command
+from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -40,6 +43,23 @@ from app.services.notification_service import process_due_reminders
 logger = logging.getLogger(__name__)
 
 
+def run_database_migrations() -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    migration_config = AlembicConfig(str(backend_dir / "alembic.ini"))
+    migration_config.set_main_option(
+        "script_location",
+        str(backend_dir / "migrations"),
+    )
+    migration_config.set_main_option(
+        "sqlalchemy.url",
+        engine.url.render_as_string(hide_password=False).replace("%", "%%"),
+    )
+
+    logger.info("Applying database migrations.")
+    alembic_command.upgrade(migration_config, "head")
+    logger.info("Database migrations are up to date.")
+
+
 def run_reminder_worker(stop_event: threading.Event) -> None:
     while not stop_event.wait(10):
         db = SessionLocal()
@@ -53,10 +73,10 @@ def run_reminder_worker(stop_event: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create tables that do not already exist.
-    # Existing tables are NOT automatically migrated.
+    # Create missing tables, then upgrade existing schemas.
     Base.metadata.create_all(bind=engine)
     apply_sqlite_compatibility_updates(engine)
+    run_database_migrations()
 
     stop_event = threading.Event()
     worker = threading.Thread(

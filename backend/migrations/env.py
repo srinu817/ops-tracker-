@@ -19,7 +19,7 @@ if config.config_file_name:
 
 database_url = get_database_url()
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
