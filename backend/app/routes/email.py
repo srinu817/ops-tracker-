@@ -72,8 +72,8 @@ class EmailResponse(EmailBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-def ensure_record_access(record_id: int | None, db: Session, user: User):
-    if record_id is not None and not db.query(Record).filter(Record.id == record_id, Record.owner_id == user.id).first():
+def ensure_record_access(record_id: int | None, db: Session):
+    if record_id is not None and not db.query(Record).filter(Record.id == record_id).first():
         raise HTTPException(status_code=404, detail="Related record not found")
 
 
@@ -90,7 +90,7 @@ def list_emails(db: Session = Depends(get_db), current_user: User = Depends(get_
 
 @router.post("/", response_model=EmailResponse, status_code=status.HTTP_201_CREATED)
 def create_email(payload: EmailCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    ensure_record_access(payload.record_id, db, current_user)
+    ensure_record_access(payload.record_id, db)
     item = EmailLog(**payload.model_dump(), owner_id=current_user.id)
     try:
         db.add(item); db.flush(); log_activity(db, current_user, "CREATE", "Emails", item.id, item.subject, new_data=payload.model_dump()); db.commit(); db.refresh(item)
@@ -101,10 +101,10 @@ def create_email(payload: EmailCreate, db: Session = Depends(get_db), current_us
 
 @router.put("/{email_id}", response_model=EmailResponse)
 def update_email(email_id: int, payload: EmailUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    item = db.query(EmailLog).filter(EmailLog.id == email_id, EmailLog.owner_id == current_user.id).first()
+    item = db.query(EmailLog).filter(EmailLog.id == email_id).first()
     if not item: raise HTTPException(status_code=404, detail="Email entry not found")
     changes = payload.model_dump(exclude_unset=True)
-    if "record_id" in changes: ensure_record_access(changes["record_id"], db, current_user)
+    if "record_id" in changes: ensure_record_access(changes["record_id"], db)
     try:
         for key, value in changes.items(): setattr(item, key, value)
         item.updated_by = current_user.id
@@ -125,7 +125,7 @@ def delete_email(email_id: int, db: Session = Depends(get_db), current_user: Use
 
 @router.post("/send", response_model=EmailResponse, status_code=status.HTTP_201_CREATED)
 def send_email(payload: SendEmailRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    ensure_record_access(payload.record_id, db, current_user)
+    ensure_record_access(payload.record_id, db)
     try:
         send_email_message(
             to=str(payload.to),

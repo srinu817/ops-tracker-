@@ -18,10 +18,10 @@ def follow_up_to_dict(item, db):
     return {"id": item.id, "record_id": item.record_id, "owner_id": item.owner_id, "created_by": item.owner_id, "created_by_name": creator.full_name if creator else "Unknown", "updated_by": item.updated_by, "updated_by_name": updater.full_name if updater else None, "title": item.title, "due_date": item.due_date, "department": item.department, "status": item.status, "priority": item.priority, "notes": item.notes, "created_at": item.created_at, "updated_at": item.updated_at}
 
 
-def ensure_record_access(record_id, db, user):
+def ensure_record_access(record_id, db):
     if record_id is None:
         return
-    if not db.query(Record).filter(Record.id == record_id, Record.owner_id == user.id).first():
+    if not db.query(Record).filter(Record.id == record_id).first():
         raise HTTPException(status_code=404, detail="Related record not found")
 
 
@@ -37,7 +37,7 @@ def create_follow_up(payload: FollowUpCreate, db: Session = Depends(get_db), cur
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Department is required for follow-ups.",
         )
-    ensure_record_access(payload.record_id, db, current_user)
+    ensure_record_access(payload.record_id, db)
     item = FollowUp(**payload.model_dump(), owner_id=current_user.id)
     try:
         db.add(item); db.flush()
@@ -50,7 +50,7 @@ def create_follow_up(payload: FollowUpCreate, db: Session = Depends(get_db), cur
 
 @router.put("/{follow_up_id}", response_model=FollowUpResponse)
 def update_follow_up(follow_up_id: int, payload: FollowUpUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    item = db.query(FollowUp).filter(FollowUp.id == follow_up_id, FollowUp.owner_id == current_user.id).first()
+    item = db.query(FollowUp).filter(FollowUp.id == follow_up_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Follow-up not found")
     changes = payload.model_dump(exclude_unset=True)
@@ -60,7 +60,7 @@ def update_follow_up(follow_up_id: int, payload: FollowUpUpdate, db: Session = D
             detail="Department is required for follow-ups.",
         )
     if "record_id" in changes:
-        ensure_record_access(changes["record_id"], db, current_user)
+        ensure_record_access(changes["record_id"], db)
     try:
         old_data = {key: getattr(item, key) for key in changes}
         for key, value in changes.items(): setattr(item, key, value)

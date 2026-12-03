@@ -45,6 +45,43 @@ def reschedule_record_reminders(db: Session, record: Record) -> None:
     ).delete(synchronize_session=False)
 
 
+def notify_workspace_users(
+    db: Session,
+    *,
+    record_id: int,
+    title: str,
+    message: str,
+    notification_type: str,
+) -> int:
+    """Queue one unread workspace notification per active user."""
+    existing_user_ids = {
+        row[0]
+        for row in db.query(Notification.user_id)
+        .filter(
+            Notification.record_id == str(record_id),
+            Notification.notification_type == notification_type,
+            Notification.is_read.is_(False),
+        )
+        .all()
+    }
+    users = db.query(User).filter(User.is_active.is_(True)).all()
+    notifications = [
+        Notification(
+            user_id=user.id,
+            title=title,
+            message=message,
+            notification_type=notification_type,
+            record_id=str(record_id),
+            is_read=False,
+        )
+        for user in users
+        if user.id not in existing_user_ids
+    ]
+    db.add_all(notifications)
+    db.flush()
+    return len(notifications)
+
+
 def _ensure_reminder_notifications(
     db: Session,
     record: Record,

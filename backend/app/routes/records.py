@@ -10,7 +10,10 @@ from app.schemas.record import RecordCreate, RecordUpdate, RecordResponse
 from app.schemas.common import RECORD_STATUSES, RECORD_SUBTYPES
 from app.core.dependencies import get_current_user
 from app.services.audit_service import log_activity
-from app.services.notification_service import reschedule_record_reminders
+from app.services.notification_service import (
+    notify_workspace_users,
+    reschedule_record_reminders,
+)
 
 router = APIRouter(prefix="/api/records", tags=["Records"])
 
@@ -110,6 +113,13 @@ def create_record(
             entity_name=new_record.title,
             new_data=record_to_dict(new_record),
         )
+        notify_workspace_users(
+            db,
+            record_id=new_record.id,
+            title="Record created",
+            message=f'{current_user.full_name} created "{new_record.title}".',
+            notification_type="record_created",
+        )
 
         db.commit()
         db.refresh(new_record)
@@ -159,10 +169,7 @@ def update_record(
 ):
     record = (
         db.query(Record)
-        .filter(
-            Record.id == record_id,
-            Record.owner_id == current_user.id
-        )
+        .filter(Record.id == record_id)
         .first()
     )
 
@@ -223,6 +230,13 @@ def update_record(
         db.flush()
 
         new_data = record_to_dict(record)
+        notify_workspace_users(
+            db,
+            record_id=record.id,
+            title="Record updated",
+            message=f'{current_user.full_name} updated "{record.title}".',
+            notification_type="record_updated",
+        )
 
         log_activity(
             db=db,
