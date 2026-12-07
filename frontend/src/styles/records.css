@@ -412,6 +412,38 @@
   margin-top: 22px;
 }
 
+.record-attachment-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.record-attachment-list li,
+.record-attachment-list li span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-attachment-list li {
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.record-attachment-list li button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
 .records-cancel-button {
   padding: 10px 16px;
   border: 1px solid #d1d5db;

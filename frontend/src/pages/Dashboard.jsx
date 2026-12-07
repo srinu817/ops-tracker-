@@ -1183,7 +1183,9 @@ function Dashboard() {
   } = useOpsTrack();
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activePage, setActivePage] = useState("Dashboard");
+  const [activePage, setActivePage] = useState(() =>
+    searchParams.get("view") === "users" ? "User Management" : "Dashboard"
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [notificationOpen, setNotificationOpen] = useState(false);

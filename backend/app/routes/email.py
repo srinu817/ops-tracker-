@@ -175,22 +175,38 @@ async def send_email_with_attachments(
 ):
     combined_size = 0
     prepared_attachments = []
-    for attachment in attachments:
-        content = await attachment.read()
-        combined_size += len(content)
-        if combined_size > MAX_ATTACHMENT_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail="Combined attachment size must not exceed 5 MB.",
+    try:
+        for attachment in attachments:
+            if attachment.content_type not in ALLOWED_ATTACHMENT_TYPES:
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail=f"Attachment type is not allowed: {attachment.filename}",
+                )
+
+            remaining = MAX_ATTACHMENT_BYTES - combined_size
+            chunks = []
+            file_size = 0
+            while True:
+                chunk = await attachment.read(min(64 * 1024, remaining - file_size + 1))
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                if file_size > remaining:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail="Combined attachment size must not exceed 5 MB.",
+                    )
+                chunks.append(chunk)
+
+            combined_size += file_size
+            filename = (attachment.filename or "attachment").replace("\\", "/").rsplit("/", 1)[-1]
+            filename = "".join(character for character in filename if character.isprintable())[:200]
+            prepared_attachments.append(
+                {"filename": filename or "attachment", "content": b"".join(chunks)}
             )
-        if attachment.content_type not in ALLOWED_ATTACHMENT_TYPES:
-            raise HTTPException(
-                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail=f"Attachment type is not allowed: {attachment.filename}",
-            )
-        prepared_attachments.append(
-            {"filename": attachment.filename or "attachment", "content": content}
-        )
+    finally:
+        for attachment in attachments:
+            await attachment.close()
 
     ensure_record_access(record_id, db)
     try:

@@ -1,5 +1,19 @@
-import { ArrowLeft, Mail, PlusCircle, Clock3 } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, Mail, PlusCircle, Clock3, X, Paperclip, Trash2 } from "lucide-react";
 import { formatDateDDMMYYYY } from "../utils/dateFormat";
+
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "text/plain",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
 
 function formatDate(value) {
   return value ? formatDateDDMMYYYY(value) : "Not scheduled";
@@ -13,8 +27,47 @@ export default function RecordWorkspace({
   onAddUpdate,
   onEmail,
 }) {
+  const [emailComposerOpen, setEmailComposerOpen] = useState(false);
+  const [attachments, setAttachments] = useState([]);
+  const [emailError, setEmailError] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
   const linkedEmails = emails.filter((email) => email.recordId === record.id);
   const updates = record.updates || [];
+
+  function addAttachments(event) {
+    const selected = Array.from(event.target.files || []);
+    event.target.value = "";
+    setEmailError("");
+
+    const next = [...attachments, ...selected];
+    if (next.reduce((size, file) => size + file.size, 0) > MAX_ATTACHMENT_BYTES) {
+      setEmailError("Combined attachment size must not exceed 5 MB.");
+      return;
+    }
+    const unsupported = selected.find(
+      (file) => !ALLOWED_ATTACHMENT_TYPES.has(file.type),
+    );
+    if (unsupported) {
+      setEmailError(`Unsupported attachment type: ${unsupported.name}`);
+      return;
+    }
+    setAttachments(next);
+  }
+
+  async function submitEmail(event) {
+    event.preventDefault();
+    setSendingEmail(true);
+    setEmailError("");
+    try {
+      await onEmail(attachments);
+      setEmailComposerOpen(false);
+      setAttachments([]);
+    } catch (error) {
+      setEmailError(error.message || "Email could not be sent.");
+    } finally {
+      setSendingEmail(false);
+    }
+  }
 
   return (
     <section className="record-workspace">
@@ -23,7 +76,7 @@ export default function RecordWorkspace({
           <ArrowLeft size={14} /> Back to Records
         </button>
         <div>
-          <button className="outline-action" onClick={onEmail}>
+          <button className="outline-action" onClick={() => setEmailComposerOpen(true)}>
             <Mail size={14} /> Send Follow-up Email
           </button>
           <button className="primary-action" onClick={onAddUpdate}>
@@ -83,6 +136,73 @@ export default function RecordWorkspace({
           </div>
         </div>
 
+        {emailComposerOpen && (
+          <div className="records-modal-overlay" role="presentation">
+            <form className="records-modal" onSubmit={submitEmail}>
+              <div className="records-modal-header">
+                <h3>Send follow-up email</h3>
+                <button
+                  type="button"
+                  className="records-close-button"
+                  aria-label="Close email composer"
+                  onClick={() => {
+                    setEmailComposerOpen(false);
+                    setAttachments([]);
+                    setEmailError("");
+                  }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="records-form-group">
+                <label>To</label>
+                <input value={record.contactEmail || ""} readOnly />
+              </div>
+              <div className="records-form-group">
+                <label>Record</label>
+                <input value={`${record.id} — ${record.title}`} readOnly />
+              </div>
+              <div className="records-form-group">
+                <label htmlFor="record-email-attachments">Attachments (up to 5 MB total)</label>
+                <input
+                  id="record-email-attachments"
+                  type="file"
+                  multiple
+                  accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.xls,.xlsx,.doc,.docx"
+                  onChange={addAttachments}
+                />
+              </div>
+              {attachments.length > 0 && (
+                <ul className="record-attachment-list">
+                  {attachments.map((file, index) => (
+                    <li key={`${file.name}-${file.lastModified}-${index}`}>
+                      <span><Paperclip size={15} /> {file.name} ({(file.size / 1024).toFixed(0)} KB)</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() => setAttachments((current) => current.filter((_, fileIndex) => fileIndex !== index))}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p>{(attachments.reduce((size, file) => size + file.size, 0) / 1024 / 1024).toFixed(2)} MB selected</p>
+              {!record.contactEmail && <p className="settings-error" role="alert">Add a contact with an email address to this record before sending.</p>}
+              {emailError && <p className="settings-error" role="alert">{emailError}</p>}
+              <div className="records-modal-actions">
+                <button type="button" className="records-cancel-button" onClick={() => { setEmailComposerOpen(false); setAttachments([]); }}>
+                  Cancel
+                </button>
+                <button type="submit" className="records-submit-button" disabled={sendingEmail || !record.contactEmail}>
+                  {sendingEmail ? "Sending..." : "Send email"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         <div className="next-action-banner">
           <span>
             <b>Next Planned Action:</b>{" "}
@@ -123,7 +243,7 @@ export default function RecordWorkspace({
         <article className="record-email-card">
           <header>
             EMAIL LOG ({linkedEmails.length}){" "}
-            <button onClick={onEmail}>+ New Email</button>
+            <button onClick={() => setEmailComposerOpen(true)}>+ New Email</button>
           </header>
           <div>
             {linkedEmails.length ? (

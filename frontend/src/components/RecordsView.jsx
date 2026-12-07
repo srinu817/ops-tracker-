@@ -309,38 +309,29 @@ export default function RecordsView({
   };
 
   // SEND FOLLOW-UP EMAIL
-  const sendFollowUp = async (record) => {
+  const sendFollowUp = async (record, attachments = []) => {
     if (!record.contactEmail) {
-      window.alert(
-        "Add a contact email to this record before sending a follow-up."
-      );
-      return;
+      throw new Error("Add a contact email to this record before sending a follow-up.");
     }
 
     const subject = `Follow-up Required: [${record.id}] ${record.title}`;
     const deadline = record.extendedDueDate || record.dueDate;
     const body = `Hello ${record.contactPerson || "there"},\n\nThis is a follow-up regarding the operational item below.\n\nReference: ${record.id}\nSubject: ${record.title}\nCurrent status: ${record.status}\nPriority: ${record.priority}\n${deadline ? `Target date: ${deadline}\n` : ""}\nRequired action: ${record.nextAction || "Please share an update on the current status and next steps."}\n\nPlease reply to this email with the latest update at your earliest convenience.\n\nThank you,\n${record.createdBy || "OpsTrack Operations Team"}\nOpsTrack Operations Workspace`;
 
-    try {
-      await sendRecordEmail({
-        recordId: record.id,
-        to: record.contactEmail,
-        subject,
-        body,
-      });
+    await sendRecordEmail({
+      recordId: record.id,
+      to: record.contactEmail,
+      subject,
+      body,
+      attachments,
+    });
 
-      await addRecordUpdate(record.id, {
-        author: "Workspace User",
-        note: `Follow-up email sent to ${record.contactEmail}.`,
-        status: "Waiting",
-      });
-
-      window.alert("Follow-up email sent and logged.");
-    } catch (error) {
-      window.alert(
-        error.message || "Email could not be sent. Check SMTP setup."
-      );
-    }
+    await addRecordUpdate(record.id, {
+      author: "Workspace User",
+      note: `Follow-up email sent to ${record.contactEmail}${attachments.length ? ` with ${attachments.length} attachment(s)` : ""}.`,
+      status: "Waiting",
+    });
+    window.alert("Follow-up email sent and logged.");
   };
 
   const workspaceRecord = selectedRecordId
@@ -370,7 +361,7 @@ export default function RecordsView({
             status: activeRecord.status,
           })
         }
-        onEmail={() => sendFollowUp(activeRecord)}
+        onEmail={(attachments) => sendFollowUp(activeRecord, attachments)}
       />
     );
   }
