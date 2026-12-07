@@ -80,6 +80,11 @@ export default function SettingsView() {
   const [preferencesSaving, setPreferencesSaving] = useState(false);
   const [preferencesLoadFailed, setPreferencesLoadFailed] = useState(false);
   const [preferencesError, setPreferencesError] = useState("");
+  const [pushConfiguration, setPushConfiguration] = useState(null);
+  const [pushConfigurationError, setPushConfigurationError] = useState("");
+  const [pushSubscriptions, setPushSubscriptions] = useState([]);
+  const [pushTestLoading, setPushTestLoading] = useState(false);
+  const [pushTestMessage, setPushTestMessage] = useState("");
 
   const theme = settings.theme || "light";
   const supportsBrowserPush =
@@ -111,6 +116,27 @@ export default function SettingsView() {
         if (mounted) setPreferencesLoading(false);
       });
 
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      apiRequest("/notifications/push/status"),
+      apiRequest("/notifications/push/subscriptions"),
+    ])
+      .then(([configuration, subscriptions]) => {
+        if (mounted) {
+          setPushConfiguration(configuration);
+          setPushSubscriptions(subscriptions);
+          setPushConfigurationError("");
+        }
+      })
+      .catch((error) => {
+        if (mounted) setPushConfigurationError(error.message);
+      });
     return () => {
       mounted = false;
     };
@@ -175,6 +201,10 @@ export default function SettingsView() {
             });
             await subscription.unsubscribe();
           }
+          const currentSubscriptions = await apiRequest(
+            "/notifications/push/subscriptions",
+          );
+          setPushSubscriptions(currentSubscriptions);
         }
         return;
       }
@@ -182,6 +212,9 @@ export default function SettingsView() {
       if (!supportsBrowserPush) {
         throw new Error("This browser does not support Web Push notifications.");
       }
+      const { public_key: publicKey } = await apiRequest(
+        "/notifications/push/public-key",
+      );
       const permission = await window.Notification.requestPermission();
       if (permission !== "granted") {
         throw new Error("Allow browser notifications to enable desktop push.");
@@ -190,9 +223,7 @@ export default function SettingsView() {
       const registration = await navigator.serviceWorker.register(
         "/service-worker.js"
       );
-      const { public_key: publicKey } = await apiRequest(
-        "/notifications/push/public-key"
-      );
+      await navigator.serviceWorker.ready;
       const subscription =
         (await registration.pushManager.getSubscription()) ||
         (await registration.pushManager.subscribe({
@@ -208,8 +239,29 @@ export default function SettingsView() {
         ...notificationPreferences,
         browser_push: true,
       });
+      setPushSubscriptions(
+        await apiRequest("/notifications/push/subscriptions"),
+      );
+      setPushConfiguration({ configured: true });
     } catch (error) {
       setPreferencesError(error.message);
+    }
+  }
+
+  async function sendTestPush() {
+    setPushTestLoading(true);
+    setPushTestMessage("");
+    try {
+      const result = await apiRequest("/notifications/push/test", {
+        method: "POST",
+      });
+      setPushTestMessage(
+        `Delivered to ${result.delivered} device(s). Check your browser notification.`,
+      );
+    } catch (error) {
+      setPushTestMessage(error.message);
+    } finally {
+      setPushTestLoading(false);
     }
   }
 
@@ -325,6 +377,39 @@ export default function SettingsView() {
             Browser push requires a supported browser and a secure HTTPS
             connection.
           </p>
+        )}
+        {supportsBrowserPush && (
+          <div className="settings-notification-status" aria-live="polite">
+            <p>
+              API configuration:{" "}
+              {pushConfiguration === null
+                ? "checking..."
+                : pushConfiguration.configured
+                  ? "ready"
+                  : "not configured"}
+              {" · "}
+              Active devices:{" "}
+              {pushSubscriptions.filter((item) => item.is_active).length}
+            </p>
+            {pushConfigurationError && (
+              <p className="settings-error" role="alert">
+                {pushConfigurationError}
+              </p>
+            )}
+            {notificationPreferences.browser_push && (
+              <button
+                className="settings-theme-btn"
+                type="button"
+                disabled={pushTestLoading || preferencesSaving}
+                onClick={sendTestPush}
+              >
+                {pushTestLoading ? "Sending test..." : "Send test notification"}
+              </button>
+            )}
+            {pushTestMessage && (
+              <p role="status">{pushTestMessage}</p>
+            )}
+          </div>
         )}
         {preferencesSaving && (
           <p className="settings-notification-status">Saving preferences...</p>

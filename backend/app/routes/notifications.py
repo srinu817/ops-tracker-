@@ -111,12 +111,14 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
 from app.core.dependencies import get_current_user
 from app.models.notification import Notification
 from app.models.notification_preference import NotificationPreference
+from app.models.push_delivery import PushDelivery
 from app.models.push_subscription import PushSubscription
 from app.models.user import User
 from app.schemas.notification import NotificationResponse
@@ -127,7 +129,13 @@ from app.schemas.notification_preferences import (
     PushSubscriptionRequest,
 )
 from app.services.notification_service import NOTIFICATION_PREFERENCE_DEFAULTS
-from app.services.push_service import get_vapid_public_key
+from app.core.vapid import (
+    VapidConfigurationError,
+    get_vapid_diagnostics,
+    get_vapid_settings,
+    get_vapid_status,
+)
+from app.services.push_service import deliver_pending_pushes
 
 
 router = APIRouter(
@@ -144,6 +152,15 @@ def _preferences_response(db: Session, user_id: int) -> dict[str, bool]:
         key: bool(getattr(preferences, key))
         for key in NOTIFICATION_PREFERENCE_DEFAULTS
     }
+
+
+def _require_admin(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != "Admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required.",
+        )
+    return current_user
 
 
 @router.get(
@@ -192,13 +209,54 @@ def update_notification_preferences(
 def get_push_public_key(
     current_user: User = Depends(get_current_user),
 ):
-    public_key = get_vapid_public_key()
-    if not public_key:
+    try:
+        settings = get_vapid_settings()
+    except VapidConfigurationError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Browser push is not configured on the API service.",
-        )
-    return {"public_key": public_key}
+            detail=str(error),
+        ) from error
+    return {"public_key": settings.public_key}
+
+
+@router.get("/push/status")
+def get_push_status(
+    current_user: User = Depends(get_current_user),
+):
+    status_result = get_vapid_status()
+    return {"configured": status_result["configured"]}
+
+
+@router.get("/push/diagnostics")
+def get_push_diagnostics(
+    admin: User = Depends(_require_admin),
+):
+    diagnostics = get_vapid_diagnostics()
+    return {
+        "configured": not diagnostics,
+        "diagnostics": diagnostics,
+    }
+
+
+@router.get("/push/subscriptions")
+def get_push_subscriptions(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    subscriptions = (
+        db.query(PushSubscription)
+        .filter(PushSubscription.user_id == current_user.id)
+        .order_by(PushSubscription.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": item.id,
+            "is_active": item.is_active,
+            "created_at": item.created_at,
+        }
+        for item in subscriptions
+    ]
 
 
 @router.post("/push/subscriptions", status_code=status.HTTP_201_CREATED)
@@ -207,13 +265,20 @@ def register_push_subscription(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not get_vapid_public_key():
+    try:
+        get_vapid_settings()
+    except VapidConfigurationError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Browser push is not configured on the API service.",
-        )
+            detail=str(error),
+        ) from error
 
     endpoint = str(payload.endpoint)
+    if payload.endpoint.scheme != "https":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Push subscription endpoints must use HTTPS.",
+        )
     subscription = (
         db.query(PushSubscription)
         .filter(PushSubscription.endpoint == endpoint)
@@ -224,22 +289,117 @@ def register_push_subscription(
             status_code=status.HTTP_409_CONFLICT,
             detail="This browser subscription is linked to another account. Unsubscribe it before switching accounts.",
         )
-    if subscription is None:
-        subscription = PushSubscription(
-            user_id=current_user.id,
-            endpoint=endpoint,
-            p256dh=payload.keys.p256dh,
-            auth=payload.keys.auth,
-            is_active=True,
+    try:
+        if subscription is None:
+            subscription = PushSubscription(
+                user_id=current_user.id,
+                endpoint=endpoint,
+                p256dh=payload.keys.p256dh,
+                auth=payload.keys.auth,
+                is_active=True,
+            )
+            db.add(subscription)
+        else:
+            subscription.p256dh = payload.keys.p256dh
+            subscription.auth = payload.keys.auth
+            subscription.is_active = True
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        subscription = (
+            db.query(PushSubscription)
+            .filter(PushSubscription.endpoint == endpoint)
+            .first()
         )
-        db.add(subscription)
-    else:
+        if subscription is None:
+            raise
+        if subscription.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This browser subscription is linked to another account. Unsubscribe it before switching accounts.",
+            )
         subscription.p256dh = payload.keys.p256dh
         subscription.auth = payload.keys.auth
         subscription.is_active = True
-
-    db.commit()
+        db.commit()
     return {"message": "Browser push subscription registered."}
+
+
+@router.post("/push/test")
+def send_test_push(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        get_vapid_settings()
+    except VapidConfigurationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+
+    preferences = _preferences_response(db, current_user.id)
+    if not preferences["browser_push"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Enable browser push notifications before sending a test.",
+        )
+
+    subscriptions = (
+        db.query(PushSubscription)
+        .filter(
+            PushSubscription.user_id == current_user.id,
+            PushSubscription.is_active.is_(True),
+        )
+        .all()
+    )
+    if not subscriptions:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No active browser subscriptions found for this account.",
+        )
+
+    notification = Notification(
+        user_id=current_user.id,
+        title="OpsTrack test notification",
+        message="Browser push is connected to this device.",
+        notification_type="push_test",
+        record_id=None,
+        in_app_enabled=False,
+    )
+    db.add(notification)
+    db.flush()
+    for subscription in subscriptions:
+        db.add(
+            PushDelivery(
+                notification_id=notification.id,
+                subscription_id=subscription.id,
+            )
+        )
+    notification_id = notification.id
+    db.commit()
+
+    delivered_count = deliver_pending_pushes(db, {notification_id})
+    total_count = db.query(PushDelivery).filter(
+        PushDelivery.notification_id == notification_id
+    ).count()
+    if delivered_count != total_count:
+        failed_count = db.query(PushDelivery).filter(
+            PushDelivery.notification_id == notification_id,
+            PushDelivery.failed_at.isnot(None),
+        ).count()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"Push delivery succeeded on {delivered_count} of {total_count} "
+                f"device(s); {failed_count} failed permanently and remaining "
+                "deliveries may be retried."
+            ),
+        )
+    return {
+        "message": "Test notification delivered.",
+        "delivered": delivered_count,
+    }
 
 
 @router.delete("/push/subscriptions")

@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database.connection import Base, engine
 from app.database.schema_updates import apply_sqlite_compatibility_updates
 from app.core.config import get_cors_origins
+from app.core.vapid import get_vapid_diagnostics
 
 # Models - import all models before create_all
 from app.models.user import User
@@ -66,6 +67,14 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     apply_sqlite_compatibility_updates(engine)
     run_database_migrations()
+    vapid_diagnostics = get_vapid_diagnostics()
+    if vapid_diagnostics:
+        logger.warning(
+            "Browser push is unavailable: %s",
+            " ".join(vapid_diagnostics),
+        )
+    else:
+        logger.info("Browser push VAPID configuration validated.")
 
     yield
 

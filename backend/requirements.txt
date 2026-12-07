@@ -6,7 +6,9 @@ psycopg[binary]
 pwdlib[argon2]
 PyJWT
 email-validator
-pywebpush
+pywebpush==2.5.0
+py-vapid
+cryptography
 requests
 python-multipart
 openpyxl

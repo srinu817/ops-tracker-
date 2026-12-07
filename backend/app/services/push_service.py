@@ -1,13 +1,13 @@
 import json
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 
 import requests
 from pywebpush import WebPushException, webpush
+from py_vapid import Vapid
 from sqlalchemy.orm import Session
 
-from app.core.config import load_backend_env
+from app.core.vapid import get_vapid_settings, VapidConfigurationError
 from app.models.notification import Notification
 from app.models.push_delivery import PushDelivery
 from app.models.push_subscription import PushSubscription
@@ -18,27 +18,23 @@ MAX_PUSH_ATTEMPTS = 8
 PUSH_BATCH_SIZE = 25
 
 
-def _vapid_settings() -> tuple[str, str, str] | None:
-    load_backend_env()
-    public_key = os.getenv("VAPID_PUBLIC_KEY", "").strip()
-    private_key = os.getenv("VAPID_PRIVATE_KEY", "").strip()
-    subject = os.getenv("VAPID_SUBJECT", "").strip()
-    if not public_key or not private_key or not subject:
-        return None
-    return public_key, private_key, subject
-
-
 def get_vapid_public_key() -> str | None:
-    settings = _vapid_settings()
-    return settings[0] if settings else None
+    try:
+        return get_vapid_settings().public_key
+    except VapidConfigurationError:
+        return None
 
 
 def _retry_delay(attempt: int) -> timedelta:
     return timedelta(minutes=min(60, 2 ** max(0, attempt - 1)))
 
 
-def _claim_pending_deliveries(db: Session, now: datetime) -> list[dict]:
-    deliveries = (
+def _claim_pending_deliveries(
+    db: Session,
+    now: datetime,
+    notification_ids: set[int] | None = None,
+) -> list[dict]:
+    query = (
         db.query(PushDelivery)
         .filter(
             PushDelivery.delivered_at.is_(None),
@@ -46,7 +42,13 @@ def _claim_pending_deliveries(db: Session, now: datetime) -> list[dict]:
             PushDelivery.attempts < MAX_PUSH_ATTEMPTS,
             PushDelivery.next_attempt_at <= now,
         )
-        .order_by(PushDelivery.next_attempt_at.asc(), PushDelivery.id.asc())
+    )
+    if notification_ids is not None:
+        if not notification_ids:
+            return []
+        query = query.filter(PushDelivery.notification_id.in_(notification_ids))
+    deliveries = (
+        query.order_by(PushDelivery.next_attempt_at.asc(), PushDelivery.id.asc())
         .with_for_update(skip_locked=True)
         .limit(PUSH_BATCH_SIZE)
         .all()
@@ -85,21 +87,33 @@ def _claim_pending_deliveries(db: Session, now: datetime) -> list[dict]:
     return claimed
 
 
-def deliver_pending_pushes(db: Session) -> int:
-    settings = _vapid_settings()
-    if settings is None:
+def deliver_pending_pushes(
+    db: Session,
+    notification_ids: set[int] | None = None,
+) -> int:
+    try:
+        settings = get_vapid_settings()
+    except VapidConfigurationError as error:
+        logger.debug("Web Push delivery is disabled: %s", error)
         return 0
 
-    _, private_key, subject = settings
+    private_key = settings.private_key
+    subject = settings.subject
+    vapid_signer = Vapid.from_pem(private_key.encode("utf-8"))
     now = datetime.now(timezone.utc)
-    claimed = _claim_pending_deliveries(db, now)
+    claimed = _claim_pending_deliveries(db, now, notification_ids)
     delivered = 0
 
     for item in claimed:
         payload = {
             "title": item["title"],
             "body": item["message"],
-            "url": f"/dashboard?recordId={item['record_id']}",
+            "url": (
+                f"/dashboard?recordId={item['record_id']}"
+                if item["record_id"]
+                else "/dashboard"
+            ),
+            "recordId": item["record_id"],
             "tag": f"opstrack-notification-{item['notification_id']}",
         }
         try:
@@ -112,7 +126,7 @@ def deliver_pending_pushes(db: Session) -> int:
                     },
                 },
                 data=json.dumps(payload),
-                vapid_private_key=private_key,
+                vapid_private_key=vapid_signer,
                 vapid_claims={"sub": subject},
                 ttl=3600,
                 timeout=10,
@@ -124,6 +138,8 @@ def deliver_pending_pushes(db: Session) -> int:
             subscription = db.get(PushSubscription, item["subscription_id"])
             if status_code in {404, 410} and subscription is not None:
                 subscription.is_active = False
+                delivery.failed_at = datetime.now(timezone.utc)
+            elif status_code is not None and 400 <= status_code < 500 and status_code not in {408, 425, 429}:
                 delivery.failed_at = datetime.now(timezone.utc)
             elif item["attempt"] >= MAX_PUSH_ATTEMPTS:
                 delivery.failed_at = datetime.now(timezone.utc)
@@ -148,5 +164,10 @@ def deliver_pending_pushes(db: Session) -> int:
             delivery.last_error = None
             db.commit()
             delivered += 1
+            logger.info(
+                "Web Push delivery succeeded (delivery_id=%s, subscription_id=%s).",
+                item["delivery_id"],
+                item["subscription_id"],
+            )
 
     return delivered

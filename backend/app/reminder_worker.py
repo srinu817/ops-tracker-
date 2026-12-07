@@ -4,6 +4,7 @@ import signal
 import threading
 
 from app.database.connection import SessionLocal
+from app.core.vapid import get_vapid_diagnostics
 from app.services.notification_service import process_due_reminders
 from app.services.push_service import deliver_pending_pushes
 
@@ -18,6 +19,11 @@ def _request_shutdown(_signal_number, _frame) -> None:
 
 def run_worker() -> None:
     poll_seconds = max(1, int(os.getenv("REMINDER_POLL_SECONDS", "5")))
+    diagnostics = get_vapid_diagnostics()
+    if diagnostics:
+        logger.warning("Browser push is unavailable: %s", " ".join(diagnostics))
+    else:
+        logger.info("Browser push VAPID configuration validated.")
     while not stop_event.is_set():
         db = SessionLocal()
         try:
