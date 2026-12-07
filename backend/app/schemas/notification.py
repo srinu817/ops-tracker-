@@ -20,6 +20,7 @@ class NotificationResponse(NotificationBase):
     id: int
     user_id: int
     is_read: bool
+    in_app_enabled: bool = True
     created_at: datetime
     read_at: Optional[datetime] = None
 

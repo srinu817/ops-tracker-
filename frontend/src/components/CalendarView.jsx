@@ -15,11 +15,14 @@ import {
   RECORD_STATUS_FILTERS,
   RECORD_STATUS_OPTIONS,
 } from "../constants/recordOptions";
+import { getBrowserTimeZone } from "../utils/timeZone";
 
 const views = ["Month", "Week", "Day", "Agenda"];
-const types = ["Patch", "Issue", "Task"];
+const types = ["Issue", "Task"];
 
 const priorities = ["Critical", "High", "Medium", "Low"];
+const reminderOffsets = ["5", "10", "15", "30", "60"];
+const browserTimeZone = getBrowserTimeZone();
 
 function dateKey(date) {
   const year = date.getFullYear();
@@ -77,6 +80,13 @@ function CalendarView({ onOpenRecord }) {
     priority: "Medium",
     startDate: dateKey(new Date()),
     dueDate: dateKey(new Date()),
+    dueTime: "",
+    reminderMode: "disabled",
+    reminderAt: "",
+    reminderOffsetChoice: "",
+    customReminderOffsetMinutes: "",
+    scheduledTimezone: browserTimeZone,
+    assignedTo: "",
     description: "",
   });
 
@@ -337,6 +347,13 @@ function CalendarView({ onOpenRecord }) {
       priority: "Medium",
       startDate: selected,
       dueDate: selected,
+      dueTime: "",
+      reminderMode: "disabled",
+      reminderAt: "",
+      reminderOffsetChoice: "",
+      customReminderOffsetMinutes: "",
+      scheduledTimezone: browserTimeZone,
+      assignedTo: "",
       description: "",
     });
 
@@ -355,6 +372,18 @@ function CalendarView({ onOpenRecord }) {
       if (name === "type" && value !== "Issue") {
         next.department = "";
       }
+      if (name === "reminderMode") {
+        next.reminderAt = value === "custom" ? prev.reminderAt : "";
+        next.reminderOffsetChoice =
+          value === "offset" ? prev.reminderOffsetChoice : "";
+        next.customReminderOffsetMinutes =
+          value === "offset" && prev.reminderOffsetChoice === "custom"
+            ? prev.customReminderOffsetMinutes
+            : "";
+      }
+      if (name === "reminderOffsetChoice" && value !== "custom") {
+        next.customReminderOffsetMinutes = "";
+      }
       return next;
     });
   }
@@ -366,6 +395,12 @@ function CalendarView({ onOpenRecord }) {
       !formData.title.trim() ||
       !formData.startDate ||
       !formData.dueDate ||
+      (formData.reminderMode !== "disabled" && !formData.dueTime) ||
+      (formData.reminderMode === "offset" &&
+        (!formData.reminderOffsetChoice ||
+          (formData.reminderOffsetChoice === "custom" &&
+            !formData.customReminderOffsetMinutes))) ||
+      (formData.reminderMode === "custom" && !formData.reminderAt) ||
       (formData.type === "Issue" && !formData.department) ||
       formData.dueDate < formData.startDate
     ) {
@@ -410,8 +445,6 @@ function CalendarView({ onOpenRecord }) {
 
   function recordColor(type) {
     switch (type) {
-      case "Patch":
-        return "patch-event";
       case "Issue":
         return "issue-event";
       default:
@@ -795,7 +828,6 @@ function CalendarView({ onOpenRecord }) {
       </div>
 
       <div className="calendar-legend">
-        <span><i className="legend-patch" /> Patches</span>
         <span><i className="legend-issue" /> Issues</span>
         <span><i className="legend-task" /> Tasks</span>
       </div>
@@ -932,6 +964,87 @@ function CalendarView({ onOpenRecord }) {
                     required
                   />
                 </div>
+              </div>
+
+              <div className="calendar-form-row">
+                <div className="calendar-form-group">
+                  <label>Scheduled Time</label>
+                  <input
+                    type="time"
+                    name="dueTime"
+                    required={formData.reminderMode !== "disabled"}
+                    value={formData.dueTime}
+                    onChange={handleFormChange}
+                  />
+                  <small>Time zone: {formData.scheduledTimezone}</small>
+                </div>
+                <div className="calendar-form-group">
+                  <label>Reminder</label>
+                  <select
+                    name="reminderMode"
+                    value={formData.reminderMode}
+                    onChange={handleFormChange}
+                  >
+                    <option value="disabled">Disabled</option>
+                    <option value="offset">Before scheduled time</option>
+                    <option value="custom">Custom reminder date/time</option>
+                  </select>
+                </div>
+                {formData.reminderMode === "offset" && (
+                  <div className="calendar-form-group">
+                    <label>Reminder offset</label>
+                    <select
+                      name="reminderOffsetChoice"
+                      required
+                      value={formData.reminderOffsetChoice}
+                      onChange={handleFormChange}
+                    >
+                      <option value="">Choose offset</option>
+                      {reminderOffsets.map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes} minutes before
+                        </option>
+                      ))}
+                      <option value="custom">Custom interval</option>
+                    </select>
+                    {formData.reminderOffsetChoice === "custom" && (
+                      <input
+                        type="number"
+                        name="customReminderOffsetMinutes"
+                        aria-label="Custom reminder minutes"
+                        min="1"
+                        max="525600"
+                        required
+                        value={formData.customReminderOffsetMinutes}
+                        onChange={handleFormChange}
+                        placeholder="Minutes before"
+                      />
+                    )}
+                  </div>
+                )}
+                {formData.reminderMode === "custom" && (
+                  <div className="calendar-form-group">
+                    <label>Custom reminder date and time</label>
+                    <input
+                      type="datetime-local"
+                      name="reminderAt"
+                      required
+                      value={formData.reminderAt}
+                      onChange={handleFormChange}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="calendar-form-group">
+                <label>Assigned To</label>
+                <input
+                  type="text"
+                  name="assignedTo"
+                  value={formData.assignedTo}
+                  onChange={handleFormChange}
+                  placeholder="Assignee name or registered email"
+                />
               </div>
 
               <div className="calendar-form-group">

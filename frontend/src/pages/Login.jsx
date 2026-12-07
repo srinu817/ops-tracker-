@@ -43,15 +43,14 @@ function Login() {
       <div className="auth-brand-panel">
         <div className="brand-logo">
           <ShieldCheck size={32} />
-          <span>OpsTrack</span>
         </div>
 
         <div className="brand-content">
           <h1>Track. Manage.<br />Stay in Control.</h1>
 
           <p>
-            A centralized workspace to track tickets, patches,
-            issues and follow-ups across your team.
+            A centralized workspace to track tasks, issues,
+            follow-ups and operational work across your team.
           </p>
         </div>
 
@@ -65,7 +64,7 @@ function Login() {
           <h2>Welcome back</h2>
 
           <p className="auth-subtitle">
-            Sign in to continue to OpsTrack
+            Sign in to continue
           </p>
 
           <form onSubmit={handleLogin}>
@@ -129,10 +128,6 @@ function Login() {
             </button>
           </form>
 
-          <p className="auth-switch">
-            Don't have an account?{" "}
-            <Link to="/signup">Create account</Link>
-          </p>
         </div>
       </div>
     </div>

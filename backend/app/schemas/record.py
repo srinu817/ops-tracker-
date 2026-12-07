@@ -2,7 +2,10 @@
 from pydantic import BaseModel, Field, ConfigDict
 from datetime import datetime, date, time
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import field_validator
 
 from app.schemas.common import Department, RecordStatus, RecordSubType
 
@@ -50,7 +53,7 @@ class RecordCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
 
-    type: str = "Task"
+    type: Literal["Task", "Issue"] = "Task"
     sub_type: Optional[RecordSubType] = None
     state: Optional[IndiaStateRegion] = None
     department: Optional[Department] = None
@@ -63,6 +66,14 @@ class RecordCreate(BaseModel):
     due_time: Optional[time] = None
     reminder_frequency: Optional[str] = None
     reminder_enabled: bool = True
+    reminder_mode: Optional[Literal["disabled", "offset", "custom", "legacy"]] = None
+    reminder_at: Optional[datetime] = None
+    reminder_offset_minutes: Optional[int] = Field(default=None, ge=1, le=525600)
+    scheduled_timezone: str = Field(
+        default="Asia/Kolkata",
+        min_length=1,
+        max_length=64,
+    )
     extended_due_date: Optional[date] = None
 
     assigned_to: Optional[str] = None
@@ -70,15 +81,25 @@ class RecordCreate(BaseModel):
 
     contact_person: Optional[str] = None
     contact_email: Optional[str] = None
+    contact_id: Optional[int] = None
 
     next_action: Optional[str] = None
+
+    @field_validator("scheduled_timezone")
+    @classmethod
+    def validate_scheduled_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, TypeError) as error:
+            raise ValueError("Choose a valid IANA timezone.") from error
+        return value
 
 
 class RecordUpdate(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
     description: Optional[str] = None
 
-    type: Optional[str] = None
+    type: Optional[Literal["Task", "Issue"]] = None
     sub_type: Optional[str] = None
     state: Optional[IndiaStateRegion] = None
     department: Optional[Department] = None
@@ -91,6 +112,10 @@ class RecordUpdate(BaseModel):
     due_time: Optional[time] = None
     reminder_frequency: Optional[str] = None
     reminder_enabled: Optional[bool] = None
+    reminder_mode: Optional[Literal["disabled", "offset", "custom", "legacy"]] = None
+    reminder_at: Optional[datetime] = None
+    reminder_offset_minutes: Optional[int] = Field(default=None, ge=1, le=525600)
+    scheduled_timezone: Optional[str] = Field(default=None, max_length=64)
     extended_due_date: Optional[date] = None
 
     assigned_to: Optional[str] = None
@@ -98,8 +123,20 @@ class RecordUpdate(BaseModel):
 
     contact_person: Optional[str] = None
     contact_email: Optional[str] = None
+    contact_id: Optional[int] = None
 
     next_action: Optional[str] = None
+
+    @field_validator("scheduled_timezone")
+    @classmethod
+    def validate_scheduled_timezone(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, TypeError) as error:
+            raise ValueError("Choose a valid IANA timezone.") from error
+        return value
 
 
 class RecordResponse(BaseModel):
@@ -120,6 +157,10 @@ class RecordResponse(BaseModel):
     due_time: Optional[time] = None
     reminder_frequency: Optional[str] = None
     reminder_enabled: bool = True
+    reminder_mode: str = "disabled"
+    reminder_at: Optional[datetime] = None
+    reminder_offset_minutes: Optional[int] = None
+    scheduled_timezone: str = "Asia/Kolkata"
     extended_due_date: Optional[date] = None
 
     assigned_to: Optional[str] = None
@@ -127,6 +168,7 @@ class RecordResponse(BaseModel):
 
     contact_person: Optional[str] = None
     contact_email: Optional[str] = None
+    contact_id: Optional[int] = None
 
     next_action: Optional[str] = None
 

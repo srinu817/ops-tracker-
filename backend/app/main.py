@@ -1,8 +1,6 @@
 
 from contextlib import asynccontextmanager
 import logging
-import threading
-import time
 from pathlib import Path
 
 from alembic import command as alembic_command
@@ -18,6 +16,9 @@ from app.core.config import get_cors_origins
 from app.models.user import User
 from app.models.record import Record
 from app.models.notification import Notification
+from app.models.notification_preference import NotificationPreference
+from app.models.push_subscription import PushSubscription
+from app.models.push_delivery import PushDelivery
 from app.models.audit_log import AuditLog
 from app.models.contact import Contact
 from app.models.follow_up import FollowUp
@@ -32,12 +33,11 @@ from app.routes.notifications import router as notifications_router
 from app.routes.audit_logs import router as audit_logs_router
 from app.routes.contacts import router as contacts_router
 from app.routes.follow_ups import router as follow_ups_router
+from app.routes.reports import router as reports_router
 
 # Authentication
 from app.core.dependencies import get_current_user
 from app.schemas.auth import UserResponse
-from app.database.connection import SessionLocal
-from app.services.notification_service import process_due_reminders
 
 
 logger = logging.getLogger(__name__)
@@ -60,17 +60,6 @@ def run_database_migrations() -> None:
     logger.info("Database migrations are up to date.")
 
 
-def run_reminder_worker(stop_event: threading.Event) -> None:
-    while not stop_event.wait(10):
-        db = SessionLocal()
-        try:
-            process_due_reminders(db)
-        except Exception as exc:
-            logger.exception("Reminder worker failed: %s", exc)
-        finally:
-            db.close()
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Create missing tables, then upgrade existing schemas.
@@ -78,24 +67,12 @@ async def lifespan(app: FastAPI):
     apply_sqlite_compatibility_updates(engine)
     run_database_migrations()
 
-    stop_event = threading.Event()
-    worker = threading.Thread(
-        target=run_reminder_worker,
-        args=(stop_event,),
-        name="opstrack-reminder-worker",
-        daemon=True,
-    )
-    worker.start()
-
-    try:
-        yield
-    finally:
-        stop_event.set()
+    yield
 
 
 app = FastAPI(
-    title="OpsTrack API",
-    description="Backend API for OpsTrack",
+    title="Operations Workspace API",
+    description="Backend API for the operations workspace",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -119,6 +96,7 @@ app.include_router(notifications_router)
 app.include_router(audit_logs_router)
 app.include_router(contacts_router)
 app.include_router(follow_ups_router)
+app.include_router(reports_router)
 
 
 @app.get("/")

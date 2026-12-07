@@ -5,7 +5,7 @@ API. Never commit an API key or a .env file containing credentials.
 """
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,18 @@ from app.services.email_service import (
 )
 
 router = APIRouter(prefix="/api/emails", tags=["Emails"])
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+ALLOWED_ATTACHMENT_TYPES = {
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "text/plain",
+    "text/csv",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-excel",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 # Load backend/.env once when the email route is imported. Environment values
 # already provided by the host still take precedence.
@@ -149,3 +161,71 @@ def send_email(payload: SendEmailRequest, db: Session = Depends(get_db), current
         return email_to_dict(item, db)
     except Exception:
         db.rollback(); raise
+
+
+@router.post("/send-with-attachments", response_model=EmailResponse, status_code=status.HTTP_201_CREATED)
+async def send_email_with_attachments(
+    to: str = Form(...),
+    subject: str = Form(...),
+    body: str = Form(...),
+    record_id: int | None = Form(default=None),
+    attachments: list[UploadFile] = File(default=[]),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    combined_size = 0
+    prepared_attachments = []
+    for attachment in attachments:
+        content = await attachment.read()
+        combined_size += len(content)
+        if combined_size > MAX_ATTACHMENT_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Combined attachment size must not exceed 5 MB.",
+            )
+        if attachment.content_type not in ALLOWED_ATTACHMENT_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"Attachment type is not allowed: {attachment.filename}",
+            )
+        prepared_attachments.append(
+            {"filename": attachment.filename or "attachment", "content": content}
+        )
+
+    ensure_record_access(record_id, db)
+    try:
+        send_email_message(
+            to=to,
+            subject=subject,
+            body=body,
+            attachments=prepared_attachments,
+        )
+    except EmailServiceNotConfigured as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except EmailDeliveryError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    item = EmailLog(
+        record_id=record_id,
+        owner_id=current_user.id,
+        recipient=to,
+        subject=subject,
+        body=body,
+        direction="Outgoing",
+        status="Sent",
+        email_date=date.today(),
+    )
+    db.add(item)
+    db.flush()
+    log_activity(
+        db,
+        current_user,
+        "CREATE",
+        "Emails",
+        item.id,
+        item.subject,
+        new_data={"status": "Sent", "attachment_count": len(prepared_attachments)},
+    )
+    db.commit()
+    db.refresh(item)
+    return email_to_dict(item, db)

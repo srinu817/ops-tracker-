@@ -7,7 +7,11 @@ import {
   useState,
 } from "react";
 
-import { apiRequest } from "../services/api";
+import { apiRequest, API_BASE_URL } from "../services/api";
+import {
+  dateTimeInZoneToIso,
+  getBrowserTimeZone,
+} from "../utils/timeZone";
 
 const OpsTrackContext = createContext(null);
 
@@ -32,7 +36,6 @@ const initialData = {
 // Convert backend record into the existing frontend format.
 function mapBackendRecord(record) {
   const prefixMap = {
-    Patch: "PCH",
     Issue: "ISS",
     Task: "TSK",
     Other: "TSK",
@@ -58,6 +61,10 @@ function mapBackendRecord(record) {
     dueTime: record.due_time || "",
     reminderFrequency: record.reminder_frequency || "",
     reminderEnabled: record.reminder_enabled !== false,
+    reminderMode: record.reminder_mode || "disabled",
+    reminderAt: record.reminder_at || "",
+    reminderOffsetMinutes: record.reminder_offset_minutes ?? "",
+    scheduledTimezone: record.scheduled_timezone || "Asia/Kolkata",
     extendedDueDate: record.extended_due_date || "",
 
     description: record.description || "",
@@ -67,6 +74,7 @@ function mapBackendRecord(record) {
 
     contactPerson: record.contact_person || "",
     contactEmail: record.contact_email || "",
+    contactId: record.contact_id ?? null,
 
     nextAction: record.next_action || "",
 
@@ -83,6 +91,9 @@ function mapBackendRecord(record) {
 function mapFrontendRecord(record) {
   const nullableDate = (value) => value || null;
   const nullableValue = (value) => (value === "" ? null : value);
+  const reminderOffset = record.reminderOffsetChoice === "custom"
+    ? record.customReminderOffsetMinutes
+    : record.reminderOffsetChoice ?? record.reminderOffsetMinutes;
   return {
     title: record.title,
     type: record.type,
@@ -98,10 +109,20 @@ function mapFrontendRecord(record) {
     start_date: nullableDate(record.startDate ?? record.start_date),
     due_date: nullableDate(record.dueDate ?? record.due_date),
     due_time: nullableValue(record.dueTime ?? record.due_time ?? null),
-    reminder_frequency: nullableValue(
-      record.reminderFrequency ?? record.reminder_frequency ?? null
-    ),
-    reminder_enabled: record.reminderEnabled ?? record.reminder_enabled ?? true,
+    reminder_frequency: record.reminderMode === "legacy"
+      ? nullableValue(record.reminderFrequency ?? record.reminder_frequency ?? null)
+      : null,
+    reminder_enabled: record.reminderMode
+      ? record.reminderMode !== "disabled"
+      : record.reminderEnabled ?? record.reminder_enabled ?? true,
+    reminder_mode: record.reminderMode || "disabled",
+    reminder_at: record.reminderMode === "custom"
+      ? dateTimeInZoneToIso(record.reminderAt, record.scheduledTimezone)
+      : null,
+    reminder_offset_minutes: record.reminderMode === "offset"
+      ? Number(reminderOffset) || null
+      : null,
+    scheduled_timezone: record.scheduledTimezone || getBrowserTimeZone(),
     extended_due_date: nullableDate(record.extendedDueDate ?? record.extended_due_date),
 
     assigned_to: record.assignedTo ?? record.assigned_to ?? null,
@@ -112,6 +133,7 @@ function mapFrontendRecord(record) {
 
     contact_email:
       record.contactEmail ?? record.contact_email ?? null,
+    contact_id: record.contactId ?? record.contact_id ?? null,
 
     next_action: record.nextAction ?? record.next_action ?? null,
   };
@@ -296,7 +318,6 @@ export function OpsTrackProvider({ children }) {
 
   const getNextRecordId = (type) => {
     const prefixMap = {
-      Patch: "PCH",
       Issue: "ISS",
       Task: "TSK",
       Other: "TSK",
@@ -483,9 +504,32 @@ export function OpsTrackProvider({ children }) {
     await apiRequest(`/api/emails/${existing.backendId}`, { method: "DELETE" }); setData((prev) => ({ ...prev, emails: prev.emails.filter((item) => item.id !== id) }));
   };
 
-  const sendRecordEmail = async ({ recordId, to, subject, body }) => {
+  const sendRecordEmail = async ({ recordId, to, subject, body, attachments = [] }) => {
     const record = data.records.find((item) => item.id === recordId);
-    const response = await apiRequest("/api/emails/send", { method: "POST", body: JSON.stringify({ record_id: record?.backendId ?? null, to, subject, body }) });
+    let response;
+    if (attachments.length) {
+      const combinedSize = attachments.reduce((sum, file) => sum + file.size, 0);
+      if (combinedSize > 5 * 1024 * 1024) throw new Error("Combined attachment size must not exceed 5 MB.");
+      const form = new FormData();
+      form.append("to", to);
+      form.append("subject", subject);
+      form.append("body", body);
+      if (record?.backendId) form.append("record_id", String(record.backendId));
+      attachments.forEach((file) => form.append("attachments", file));
+      const token = localStorage.getItem("access_token");
+      const result = await fetch(`${API_BASE_URL}/api/emails/send-with-attachments`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      const responseText = await result.text();
+      let payload;
+      try { payload = JSON.parse(responseText); } catch { payload = { detail: responseText }; }
+      if (!result.ok) throw new Error(typeof payload.detail === "string" ? payload.detail : "Email could not be sent.");
+      response = payload;
+    } else {
+      response = await apiRequest("/api/emails/send", { method: "POST", body: JSON.stringify({ record_id: record?.backendId ?? null, to, subject, body }) });
+    }
     const saved = mapBackendEmail(response, data.records);
     setData((prev) => ({ ...prev, emails: [...prev.emails, saved] }));
     return saved;

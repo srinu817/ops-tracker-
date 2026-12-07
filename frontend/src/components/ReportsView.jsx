@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
+import { API_BASE_URL } from "../services/api";
 import "../styles/reports.css";
 
 const today = new Date().toISOString().split("T")[0];
@@ -142,7 +143,7 @@ export default function ReportsView() {
     (item) => item.status === "Completed"
   ).length;
 
-  const recordTypes = ["Ticket", "Patch", "Issue", "Task"];
+  const recordTypes = ["Issue", "Task"];
   const statuses = [
     "Open",
     "In Progress",
@@ -221,6 +222,28 @@ export default function ReportsView() {
     downloadCSV("OpsTrack_Records_Report.csv", rows);
   }
 
+  async function downloadServerReport(format) {
+    const params = new URLSearchParams();
+    if (reportType !== "All") params.set("record_type", reportType);
+    if (fromDate) params.set("from_date", fromDate);
+    if (toDate) params.set("to_date", toDate);
+    const token = localStorage.getItem("access_token");
+    const response = await fetch(
+      `${API_BASE_URL}/api/reports/export/${format}?${params.toString()}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!response.ok) throw new Error(`Could not generate ${format.toUpperCase()} report.`);
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `records-report.${format === "excel" ? "xlsx" : "pdf"}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   function exportFollowUps() {
     const rows = [
       ["Title", "Record ID", "Status", "Priority", "Due Date", "Notes"],
@@ -264,6 +287,12 @@ export default function ReportsView() {
         <button className="report-export-main" onClick={exportRecords}>
           <Download size={17} />
           Export Records
+        </button>
+        <button className="report-export-main" onClick={() => downloadServerReport("excel").catch((error) => window.alert(error.message))}>
+          <Download size={17} /> Export Excel
+        </button>
+        <button className="report-export-main" onClick={() => downloadServerReport("pdf").catch((error) => window.alert(error.message))}>
+          <Download size={17} /> Export PDF
         </button>
       </div>
 

@@ -40,6 +40,14 @@ class Record(Base):
     due_time = Column(Time(timezone=False), nullable=True)
     reminder_frequency = Column(String(20), nullable=True)
     reminder_enabled = Column(Boolean, nullable=False, default=True)
+    reminder_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    reminder_offset_minutes = Column(Integer, nullable=True)
+    scheduled_timezone = Column(
+        String(64),
+        nullable=False,
+        default="Asia/Kolkata",
+        server_default="Asia/Kolkata",
+    )
     # Keeps the original commitment date intact when a deadline is extended.
     extended_due_date = Column(Date, nullable=True)
 
@@ -50,6 +58,12 @@ class Record(Base):
     # Contact information
     contact_person = Column(String(150), nullable=True)
     contact_email = Column(String(255), nullable=True)
+    contact_id = Column(
+        Integer,
+        ForeignKey("contacts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     # Follow-up information
     next_action = Column(Text, nullable=True)

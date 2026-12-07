@@ -5,15 +5,18 @@ from sqlalchemy.orm import Session
 from app.database.connection import get_db
 from app.models.record import Record
 from app.models.follow_up import FollowUp
+from app.models.contact import Contact
 from app.models.user import User
 from app.schemas.record import RecordCreate, RecordUpdate, RecordResponse
 from app.schemas.common import RECORD_STATUSES, RECORD_SUBTYPES
 from app.core.dependencies import get_current_user
 from app.services.audit_service import log_activity
 from app.services.notification_service import (
-    notify_workspace_users,
+    notify_record_created,
+    notify_record_updated,
     reschedule_record_reminders,
 )
+from app.services.reminder_schedule import compute_reminder_schedule
 
 router = APIRouter(prefix="/api/records", tags=["Records"])
 
@@ -23,11 +26,43 @@ def get_module_name(record_type: str) -> str:
 
     module_names = {
         "task": "Tasks",
-        "patch": "Patches",
         "issue": "Issues",
     }
 
     return module_names.get(record_type, "Tasks")
+
+
+def get_reminder_mode(record: Record) -> str:
+    if not record.reminder_enabled:
+        return "disabled"
+    if record.reminder_offset_minutes is not None:
+        return "offset"
+    if record.reminder_at is not None:
+        return "custom"
+    if record.reminder_frequency:
+        return "legacy"
+    return "disabled"
+
+
+def describe_record_changes(old_data: dict, new_data: dict) -> str:
+    labels = {
+        "title": "title",
+        "status": "status",
+        "priority": "priority",
+        "due_date": "scheduled date",
+        "due_time": "scheduled time",
+        "assigned_to": "assignee",
+        "reminder_mode": "reminder setting",
+        "reminder_at": "custom reminder time",
+        "reminder_offset_minutes": "reminder offset in minutes",
+    }
+    changes = []
+    for field, label in labels.items():
+        old_value = old_data.get(field)
+        new_value = new_data.get(field)
+        if old_value != new_value:
+            changes.append(f"{label}: {old_value or '—'} → {new_value or '—'}")
+    return "Changes: " + "; ".join(changes) if changes else "Record details changed."
 
 
 def record_to_dict(record):
@@ -48,11 +83,16 @@ def record_to_dict(record):
         "due_time": record.due_time.isoformat() if record.due_time else None,
         "reminder_frequency": record.reminder_frequency,
         "reminder_enabled": bool(record.reminder_enabled),
+        "reminder_mode": get_reminder_mode(record),
+        "reminder_at": record.reminder_at,
+        "reminder_offset_minutes": record.reminder_offset_minutes,
+        "scheduled_timezone": record.scheduled_timezone or "Asia/Kolkata",
         "extended_due_date": str(record.extended_due_date) if record.extended_due_date else None,
         "assigned_to": record.assigned_to,
         "team": record.team,
         "contact_person": record.contact_person,
         "contact_email": record.contact_email,
+        "contact_id": record.contact_id,
         "next_action": record.next_action,
         "owner_id": record.owner_id,
         "created_by": record.owner_id,
@@ -77,6 +117,48 @@ def create_record(
             detail="Department is required for Issues.",
         )
 
+    if request.contact_id is not None:
+        if db.get(Contact, request.contact_id) is None:
+            raise HTTPException(status_code=404, detail="Linked contact not found")
+
+    reminder_enabled = request.reminder_enabled
+    reminder_frequency = request.reminder_frequency
+    reminder_at = None
+    reminder_offset_minutes = None
+    if request.reminder_mode == "disabled":
+        reminder_enabled = False
+        reminder_frequency = None
+    elif request.reminder_mode in {"offset", "custom"}:
+        try:
+            reminder_at, reminder_offset_minutes = compute_reminder_schedule(
+                mode=request.reminder_mode,
+                due_date=request.due_date,
+                due_time=request.due_time,
+                scheduled_timezone=request.scheduled_timezone,
+                reminder_at=request.reminder_at,
+                reminder_offset_minutes=request.reminder_offset_minutes,
+            )
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(error),
+            ) from error
+        reminder_enabled = True
+        reminder_frequency = None
+    elif request.reminder_mode == "legacy":
+        if request.reminder_frequency not in {"1", "3", "6", "12", "24"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose a supported legacy reminder interval.",
+            )
+        reminder_enabled = True
+
+    if request.status.strip().lower() in {"completed", "closed", "cancelled"}:
+        reminder_enabled = False
+        reminder_frequency = None
+        reminder_at = None
+        reminder_offset_minutes = None
+
     new_record = Record(
         title=request.title,
         description=request.description,
@@ -89,13 +171,17 @@ def create_record(
         start_date=request.start_date,
         due_date=request.due_date,
         due_time=request.due_time,
-        reminder_frequency=request.reminder_frequency,
-        reminder_enabled=request.reminder_enabled,
+        reminder_frequency=reminder_frequency,
+        reminder_enabled=reminder_enabled,
+        reminder_at=reminder_at,
+        reminder_offset_minutes=reminder_offset_minutes,
+        scheduled_timezone=request.scheduled_timezone,
         extended_due_date=request.extended_due_date,
         assigned_to=request.assigned_to,
         team=request.team,
         contact_person=request.contact_person,
         contact_email=request.contact_email,
+        contact_id=request.contact_id,
         next_action=request.next_action,
         owner_id=current_user.id,
     )
@@ -113,13 +199,7 @@ def create_record(
             entity_name=new_record.title,
             new_data=record_to_dict(new_record),
         )
-        notify_workspace_users(
-            db,
-            record_id=new_record.id,
-            title="Record created",
-            message=f'{current_user.full_name} created "{new_record.title}".',
-            notification_type="record_created",
-        )
+        notify_record_created(db, new_record, current_user)
 
         db.commit()
         db.refresh(new_record)
@@ -180,6 +260,8 @@ def update_record(
         old_data = record_to_dict(record)
 
         update_data = request.model_dump(exclude_unset=True)
+        reminder_mode = update_data.pop("reminder_mode", None)
+        previous_assigned_to = record.assigned_to
         if update_data.get("state") is not None:
             update_data["state"] = update_data["state"].value
         if (
@@ -203,6 +285,9 @@ def update_record(
             )
 
         target_type = update_data.get("type", record.type)
+        if "contact_id" in update_data and update_data["contact_id"] is not None:
+            if db.get(Contact, update_data["contact_id"]) is None:
+                raise HTTPException(status_code=404, detail="Linked contact not found")
         target_department = update_data.get("department", record.department)
         if target_type == "Issue":
             if (
@@ -216,9 +301,112 @@ def update_record(
         else:
             update_data["department"] = None
 
+        if reminder_mode == "disabled":
+            update_data.update(
+                reminder_enabled=False,
+                reminder_frequency=None,
+                reminder_at=None,
+                reminder_offset_minutes=None,
+            )
+        elif reminder_mode == "legacy":
+            legacy_frequency = update_data.get(
+                "reminder_frequency",
+                record.reminder_frequency,
+            )
+            if legacy_frequency not in {"1", "3", "6", "12", "24"}:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Choose a supported legacy reminder interval.",
+                )
+            update_data.update(
+                reminder_enabled=True,
+                reminder_frequency=legacy_frequency,
+                reminder_at=None,
+                reminder_offset_minutes=None,
+            )
+        elif reminder_mode in {"offset", "custom"}:
+            due_date = update_data.get("due_date", record.due_date)
+            due_time = update_data.get("due_time", record.due_time)
+            scheduled_timezone = update_data.get(
+                "scheduled_timezone",
+                record.scheduled_timezone or "Asia/Kolkata",
+            )
+            try:
+                reminder_at, reminder_offset_minutes = compute_reminder_schedule(
+                    mode=reminder_mode,
+                    due_date=due_date,
+                    due_time=due_time,
+                    scheduled_timezone=scheduled_timezone,
+                    reminder_at=update_data.get("reminder_at"),
+                    reminder_offset_minutes=update_data.get(
+                        "reminder_offset_minutes"
+                    ),
+                )
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(error),
+                ) from error
+            update_data.update(
+                reminder_enabled=True,
+                reminder_frequency=None,
+                reminder_at=reminder_at,
+                reminder_offset_minutes=reminder_offset_minutes,
+            )
+        elif update_data.get("reminder_enabled") is False:
+            update_data.update(
+                reminder_frequency=None,
+                reminder_at=None,
+                reminder_offset_minutes=None,
+            )
+        elif (
+            record.reminder_offset_minutes is not None
+            and record.reminder_enabled
+            and any(field in update_data for field in ("due_date", "due_time", "scheduled_timezone"))
+        ):
+            try:
+                reminder_at, reminder_offset_minutes = compute_reminder_schedule(
+                    mode="offset",
+                    due_date=update_data.get("due_date", record.due_date),
+                    due_time=update_data.get("due_time", record.due_time),
+                    scheduled_timezone=update_data.get(
+                        "scheduled_timezone",
+                        record.scheduled_timezone or "Asia/Kolkata",
+                    ),
+                    reminder_at=None,
+                    reminder_offset_minutes=record.reminder_offset_minutes,
+                )
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(error),
+                ) from error
+            update_data["reminder_at"] = reminder_at
+
+        if (update_data.get("status", record.status) or record.status or "").strip().lower() in {
+            "completed",
+            "closed",
+            "cancelled",
+        }:
+            update_data.update(
+                reminder_enabled=False,
+                reminder_frequency=None,
+                reminder_at=None,
+                reminder_offset_minutes=None,
+            )
+
         reminder_fields_changed = any(
             field in update_data
-            for field in ("due_date", "due_time", "reminder_frequency", "reminder_enabled", "status")
+            for field in (
+                "due_date",
+                "due_time",
+                "scheduled_timezone",
+                "reminder_frequency",
+                "reminder_enabled",
+                "reminder_at",
+                "reminder_offset_minutes",
+                "status",
+            )
         )
 
         for field, value in update_data.items():
@@ -230,12 +418,12 @@ def update_record(
         db.flush()
 
         new_data = record_to_dict(record)
-        notify_workspace_users(
+        notify_record_updated(
             db,
-            record_id=record.id,
-            title="Record updated",
-            message=f'{current_user.full_name} updated "{record.title}".',
-            notification_type="record_updated",
+            record,
+            current_user,
+            previous_assigned_to=previous_assigned_to,
+            change_summary=describe_record_changes(old_data, new_data),
         )
 
         log_activity(

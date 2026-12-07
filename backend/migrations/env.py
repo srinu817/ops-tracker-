@@ -10,6 +10,9 @@ from app.models.contact import Contact
 from app.models.email_log import EmailLog
 from app.models.follow_up import FollowUp
 from app.models.notification import Notification
+from app.models.notification_preference import NotificationPreference
+from app.models.push_delivery import PushDelivery
+from app.models.push_subscription import PushSubscription
 from app.models.record import Record
 from app.models.user import User
 

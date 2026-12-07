@@ -14,10 +14,16 @@ def apply_sqlite_compatibility_updates(engine) -> None:
             "due_time": "TIME",
             "reminder_frequency": "VARCHAR(20)",
             "reminder_enabled": "BOOLEAN NOT NULL DEFAULT 1",
+            "reminder_at": "DATETIME",
+            "reminder_offset_minutes": "INTEGER",
+            "scheduled_timezone": "VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata'",
         },
         "follow_ups": {"updated_by": "INTEGER"},
         "email_logs": {"updated_by": "INTEGER"},
-        "notifications": {"reminder_delivery_id": "INTEGER"},
+        "notifications": {
+            "reminder_delivery_id": "INTEGER",
+            "in_app_enabled": "BOOLEAN NOT NULL DEFAULT 1",
+        },
         "reminder_deliveries": {
             "email_recipient": "VARCHAR(255)",
             "email_attempted_at": "DATETIME",

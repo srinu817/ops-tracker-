@@ -7,6 +7,7 @@ from app.database.connection import get_db
 from app.core.dependencies import get_current_user
 from app.models.contact import Contact
 from app.models.user import User
+from app.models.record import Record
 from app.schemas.contact import ContactCreate, ContactUpdate, ContactResponse
 from app.services.audit_service import log_activity
 
@@ -230,6 +231,15 @@ def delete_contact(
 
     try:
         old_data = contact_audit_data(contact)
+
+        db.query(Record).filter(Record.contact_id == contact.id).update(
+            {
+                "contact_id": None,
+                "contact_person": None,
+                "contact_email": None,
+            },
+            synchronize_session=False,
+        )
 
         log_activity(
             db=db,

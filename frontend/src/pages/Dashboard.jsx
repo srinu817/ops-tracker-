@@ -1081,6 +1081,7 @@
 
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { apiRequest } from "../services/api";
 import {
   LayoutDashboard,
@@ -1102,7 +1103,6 @@ import {
   LogOut,
   Users,
   UserRound,
-  Wrench,
 } from "lucide-react";
 
 import "../styles/dashboard.css";
@@ -1117,7 +1117,7 @@ import "../styles/emails.css";
 import ReportsView from "../components/ReportsView";
 import "../styles/reports.css";
 import SettingsView from "../components/SettingsView";
-import { NotificationsView, ProfileView } from "../components/WorkspaceViews";
+import { AdminUsersView, NotificationsView, ProfileView } from "../components/WorkspaceViews";
 import ContactsView from "../components/ContactsView";
 import "../styles/workspace.css";
 import { useOpsTrack } from "../context/OpsTrackContext";
@@ -1126,7 +1126,6 @@ const navigation = [
   { label: "Dashboard", icon: LayoutDashboard },
   { label: "Calendar", icon: CalendarDays },
   { label: "Records", icon: ClipboardList },
-  { label: "Patches", icon: Wrench },
   { label: "Issues", icon: AlertCircle },
   { label: "Follow-ups", icon: Clock },
   { label: "Contacts", icon: Users },
@@ -1134,6 +1133,7 @@ const navigation = [
   { label: "Reports", icon: ChartColumn },
   { label: "Notifications", icon: Bell },
   { label: "My Profile", icon: UserRound },
+  { label: "User Management", icon: Users },
   { label: "Settings", icon: Settings },
 ];
 
@@ -1182,11 +1182,25 @@ function Dashboard() {
     openRecord,
   } = useOpsTrack();
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activePage, setActivePage] = useState("Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const requestedRecordId = searchParams.get("recordId");
+  const deepLinkedRecord = requestedRecordId
+    ? records.find(
+        (item) =>
+          String(item.backendId) === requestedRecordId ||
+          String(item.id) === requestedRecordId
+      )
+    : null;
+  const activeView = deepLinkedRecord ? "Records" : activePage;
+
+  useEffect(() => {
+    if (deepLinkedRecord) openRecord(deepLinkedRecord.id);
+  }, [deepLinkedRecord, openRecord]);
 
   // FIXED: Load notifications and safely handle API response.
   useEffect(() => {
@@ -1349,9 +1363,40 @@ function Dashboard() {
 
   function navigateTo(page) {
     setActivePage(page);
+    if (searchParams.has("recordId")) {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("recordId");
+          return next;
+        },
+        { replace: true }
+      );
+    }
     setSidebarOpen(false);
     setNotificationOpen(false);
     setProfileMenuOpen(false);
+  }
+
+  function openNotificationRecord(recordId) {
+    const record = records.find(
+      (item) =>
+        String(item.backendId) === String(recordId) ||
+        String(item.id) === String(recordId)
+    );
+    if (record) openRecord(record.id);
+    setActivePage("Records");
+    setSidebarOpen(false);
+    setNotificationOpen(false);
+    setProfileMenuOpen(false);
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set("recordId", String(record?.backendId ?? recordId));
+        return next;
+      },
+      { replace: true }
+    );
   }
 
   function handleSearchSubmit(e) {
@@ -1407,7 +1452,7 @@ function Dashboard() {
           <div className="brand-icon">O</div>
 
           <div className="brand-text">
-            <h2>OpsTrack</h2>
+            <h2>Workspace</h2>
             <span>Operations Workspace</span>
           </div>
 
@@ -1424,7 +1469,9 @@ function Dashboard() {
         <div className="sidebar-section-label">WORKSPACE</div>
 
         <nav className="ops-navigation">
-          {navigation.map((item) => {
+          {navigation
+            .filter((item) => item.label !== "User Management" || user.role === "Admin")
+            .map((item) => {
             const Icon = item.icon;
 
             return (
@@ -1432,7 +1479,7 @@ function Dashboard() {
                 type="button"
                 key={item.label}
                 className={`nav-item ${
-                  activePage === item.label ? "active" : ""
+                  activeView === item.label ? "active" : ""
                 }`}
                 onClick={() => navigateTo(item.label)}
               >
@@ -1592,6 +1639,7 @@ function Dashboard() {
                               );
                             }
 
+                            openNotificationRecord(item.record_id);
                             setNotificationOpen(false);
                           }}
                         >
@@ -1651,7 +1699,7 @@ function Dashboard() {
         </header>
 
         <div className="dashboard-content">
-          {activePage === "Dashboard" && (
+          {activeView === "Dashboard" && (
             <div className="dashboard-overview">
               <section className="welcome-panel">
                 <div className="welcome-art" aria-hidden="true">
@@ -1878,7 +1926,7 @@ function Dashboard() {
           )}
 
           {/* MODULES */}
-          {activePage === "Calendar" && (
+          {activeView === "Calendar" && (
             <CalendarView
               onOpenRecord={(id) => {
                 openRecord(id);
@@ -1887,28 +1935,27 @@ function Dashboard() {
             />
           )}
 
-          {activePage === "Records" && (
+          {activeView === "Records" && (
             <RecordsView
               searchValue={searchValue}
               onSearchChange={setSearchValue}
             />
           )}
 
-          {activePage === "Patches" && (
-            <RecordsView initialType="Patch" title="Patches" />
-          )}
-
-          {activePage === "Issues" && (
+          {activeView === "Issues" && (
             <RecordsView initialType="Issue" title="Issues" />
           )}
 
-          {activePage === "Follow-ups" && <FollowUpsView />}
-          {activePage === "Contacts" && <ContactsView />}
-          {activePage === "Emails" && <EmailsView />}
-          {activePage === "Reports" && <ReportsView />}
-          {activePage === "Notifications" && <NotificationsView />}
-          {activePage === "My Profile" && <ProfileView user={user} />}
-          {activePage === "Settings" && <SettingsView />}
+          {activeView === "Follow-ups" && <FollowUpsView />}
+          {activeView === "Contacts" && <ContactsView />}
+          {activeView === "Emails" && <EmailsView />}
+          {activeView === "Reports" && <ReportsView />}
+          {activeView === "Notifications" && (
+            <NotificationsView onOpenRecord={openNotificationRecord} />
+          )}
+          {activeView === "My Profile" && <ProfileView user={user} />}
+          {activeView === "User Management" && user.role === "Admin" && <AdminUsersView />}
+          {activeView === "Settings" && <SettingsView />}
         </div>
       </main>
 

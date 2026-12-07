@@ -2,24 +2,53 @@ import { useEffect, useMemo, useState } from "react";
 import { Bell, Mail, Plus, Search, Trash2 } from "lucide-react";
 import { apiRequest } from "../services/api";
 
-const contacts = [
-  { name: "Maya Patel", email: "maya.patel@northstar.example", team: "Platform", role: "Engineering Manager" },
-  { name: "Daniel Brooks", email: "daniel.brooks@northstar.example", team: "Customer Ops", role: "Operations Lead" },
-  { name: "Elena Rossi", email: "elena.rossi@northstar.example", team: "Security", role: "Security Analyst" },
-];
-
 export function ContactsView() {
-  const [query, setQuery] = useState(""); const [items, setItems] = useState(contacts); const [adding, setAdding] = useState(false); const [form, setForm] = useState({ name: "", email: "", team: "", role: "" });
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState([]);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ name: "", email: "", team: "", role: "" });
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    apiRequest("/api/contacts/")
+      .then(setItems)
+      .catch((loadError) => setError(loadError.message));
+  }, []);
+
   const shown = useMemo(() => items.filter((contact) => Object.values(contact).join(" ").toLowerCase().includes(query.toLowerCase())), [items, query]);
-  function save(e) { e.preventDefault(); if (!form.name || !form.email) return; setItems((prev) => [...prev, form]); setAdding(false); setForm({ name: "", email: "", team: "", role: "" }); }
-  function remove(email) { if (window.confirm("Remove this contact?")) setItems((prev) => prev.filter((contact) => contact.email !== email)); }
-  if (items) return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">DIRECTORY</span><h2>Contacts</h2><p>People and teams linked to operational work.</p></div><button className="workspace-primary" onClick={() => setAdding(true)}><Plus size={17} /> Add contact</button></header><div className="workspace-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contacts" /></div><div className="contact-grid">{shown.map((contact) => <article className="contact-card" key={contact.email}><div className="contact-avatar">{contact.name.split(" ").map((part) => part[0]).join("")}</div><div className="contact-card-body"><h3>{contact.name}</h3><p>{contact.role} · {contact.team}</p><a href={`mailto:${contact.email}`}><Mail size={15} /> {contact.email}</a></div><button type="button" className="contact-delete" title={`Delete ${contact.name}`} onClick={() => remove(contact.email)}><Trash2 size={15} /></button></article>)}</div>{adding && <div className="workspace-dialog-backdrop"><form className="workspace-dialog" onSubmit={save}><h3>Add contact</h3>{Object.keys(form).map((field) => <label key={field}>{field === "name" ? "Full name" : field[0].toUpperCase() + field.slice(1)}<input type={field === "email" ? "email" : "text"} value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} required={field === "name" || field === "email"} /></label>)}<div className="dialog-actions"><button type="button" onClick={() => setAdding(false)}>Cancel</button><button className="workspace-primary">Save contact</button></div></form></div>}</section>;
+  async function save(e) {
+    e.preventDefault();
+    setError("");
+    try {
+      const created = await apiRequest("/api/contacts/", {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      setItems((prev) => [created, ...prev]);
+      setAdding(false);
+      setForm({ name: "", email: "", team: "", role: "" });
+    } catch (saveError) {
+      setError(saveError.message);
+    }
+  }
+  async function remove(contact) {
+    if (!window.confirm("Remove this contact?")) return;
+    setError("");
+    try {
+      await apiRequest(`/api/contacts/${contact.id}`, { method: "DELETE" });
+      setItems((prev) => prev.filter((item) => item.id !== contact.id));
+    } catch (removeError) {
+      setError(removeError.message);
+    }
+  }
+  if (items) return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">DIRECTORY</span><h2>Contacts</h2><p>People and teams linked to operational work.</p></div><button className="workspace-primary" onClick={() => setAdding(true)}><Plus size={17} /> Add contact</button></header>{error && <p className="settings-error" role="alert">{error}</p>}<div className="workspace-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contacts" /></div><div className="contact-grid">{shown.map((contact) => <article className="contact-card" key={contact.email}><div className="contact-avatar">{contact.name.split(" ").map((part) => part[0]).join("")}</div><div className="contact-card-body"><h3>{contact.name}</h3><p>{contact.role} · {contact.team}</p><a href={`mailto:${contact.email}`}><Mail size={15} /> {contact.email}</a></div><button type="button" className="contact-delete" title={`Delete ${contact.name}`} onClick={() => remove(contact)}><Trash2 size={15} /></button></article>)}</div>{adding && <div className="workspace-dialog-backdrop"><form className="workspace-dialog" onSubmit={save}><h3>Add contact</h3>{Object.keys(form).map((field) => <label key={field}>{field === "name" ? "Full name" : field[0].toUpperCase() + field.slice(1)}<input type={field === "email" ? "email" : "text"} value={form[field]} onChange={(event) => setForm({ ...form, [field]: event.target.value })} required={field === "name" || field === "email"} /></label>)}<div className="dialog-actions"><button type="button" onClick={() => setAdding(false)}>Cancel</button><button className="workspace-primary">Save contact</button></div></form></div>}</section>;
   return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">DIRECTORY</span><h2>Contacts</h2><p>People and teams linked to operational work.</p></div><button className="workspace-primary" onClick={() => setAdding(true)}><Plus size={17} /> Add contact</button></header><div className="workspace-search"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search contacts" /></div><div className="contact-grid">{shown.map((contact) => <article className="contact-card" key={contact.email}><div className="contact-avatar">{contact.name.split(" ").map((part) => part[0]).join("")}</div><div><h3>{contact.name}</h3><p>{contact.role} · {contact.team}</p><a href={`mailto:${contact.email}`}><Mail size={15} /> {contact.email}</a></div></article>)}</div>{adding && <div className="workspace-dialog-backdrop"><form className="workspace-dialog" onSubmit={save}><h3>Add contact</h3>{Object.keys(form).map((field) => <label key={field}>{field === "name" ? "Full name" : field[0].toUpperCase() + field.slice(1)}<input type={field === "email" ? "email" : "text"} value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })} required={field === "name" || field === "email"} /></label>)}<div className="dialog-actions"><button type="button" onClick={() => setAdding(false)}>Cancel</button><button className="workspace-primary">Save contact</button></div></form></div>}</section>;
 }
 
-export function NotificationsView() {
+export function NotificationsView({ onOpenRecord }) {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -46,21 +75,163 @@ export function NotificationsView() {
 
   const markRead = async (notification) => {
     if (notification.is_read) return;
-    await apiRequest(`/notifications/${notification.id}/read`, { method: "PATCH" });
-    setNotifications((items) =>
-      items.map((item) => item.id === notification.id ? { ...item, is_read: true } : item)
-    );
+    setActionError("");
+    try {
+      await apiRequest(`/notifications/${notification.id}/read`, { method: "PATCH" });
+      setNotifications((items) =>
+        items.map((item) => item.id === notification.id ? { ...item, is_read: true } : item)
+      );
+    } catch (error) {
+      setActionError(error.message);
+      throw error;
+    }
   };
 
   const markAllRead = async () => {
-    await apiRequest("/notifications/read-all", { method: "PATCH" });
-    setNotifications((items) => items.map((item) => ({ ...item, is_read: true })));
+    setActionError("");
+    try {
+      await apiRequest("/notifications/read-all", { method: "PATCH" });
+      setNotifications((items) => items.map((item) => ({ ...item, is_read: true })));
+    } catch (error) {
+      setActionError(error.message);
+    }
   };
 
-  return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">ACTIVITY CENTER</span><h2>Notifications</h2><p>Due-date reminders and items requiring attention.</p></div>{notifications.some((item) => !item.is_read) && <button className="workspace-primary" onClick={markAllRead}>Mark all read</button>}</header><div className="notification-list">{loading ? <div className="workspace-empty"><p>Loading notifications...</p></div> : notifications.length ? notifications.map((notice) => <article className={`notice ${!notice.is_read ? "notice-urgent" : ""}`} key={notice.id} onClick={() => markRead(notice)}><Bell size={19} /><div><h3>{notice.title}</h3><p>{notice.message}</p><small>{notice.created_at ? new Date(notice.created_at).toLocaleString() : ""}</small></div><span>{notice.is_read ? "Read" : "New"}</span></article>) : <div className="workspace-empty"><Bell size={28} /><h3>You’re all caught up</h3><p>New reminder activity will appear here.</p></div>}</div></section>;
+  const openNotification = async (notice) => {
+    try {
+      await markRead(notice);
+    } catch {
+      // The record is still useful to open even if marking it read failed.
+    } finally {
+      if (notice.record_id) onOpenRecord?.(notice.record_id);
+    }
+  };
+
+  return (
+    <section className="workspace-view">
+      <header className="workspace-header">
+        <div>
+          <span className="page-eyebrow">ACTIVITY CENTER</span>
+          <h2>Notifications</h2>
+          <p>Record changes and scheduled reminders.</p>
+        </div>
+        {notifications.some((item) => !item.is_read) && (
+          <button className="workspace-primary" onClick={markAllRead}>
+            Mark all read
+          </button>
+        )}
+      </header>
+      {actionError && (
+        <p className="settings-error" role="alert">
+          {actionError}
+        </p>
+      )}
+      <div className="notification-list">
+        {loading ? (
+          <div className="workspace-empty">
+            <p>Loading notifications...</p>
+          </div>
+        ) : notifications.length ? (
+          notifications.map((notice) => (
+            <article
+              className={`notice ${!notice.is_read ? "notice-urgent" : ""}`}
+              key={notice.id}
+              onClick={() => openNotification(notice)}
+              onKeyDown={(event) => {
+                if (
+                  notice.record_id &&
+                  (event.key === "Enter" || event.key === " ")
+                ) {
+                  event.preventDefault();
+                  openNotification(notice);
+                }
+              }}
+              role={notice.record_id ? "button" : undefined}
+              tabIndex={notice.record_id ? 0 : undefined}
+            >
+              <Bell size={19} />
+              <div>
+                <h3>{notice.title}</h3>
+                <p>{notice.message}</p>
+                <small>
+                  {notice.created_at
+                    ? new Date(notice.created_at).toLocaleString()
+                    : ""}
+                </small>
+              </div>
+              <span>{notice.is_read ? "Read" : "New"}</span>
+            </article>
+          ))
+        ) : (
+          <div className="workspace-empty">
+            <Bell size={28} />
+            <h3>You’re all caught up</h3>
+            <p>New reminder activity will appear here.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export function ProfileView({ user }) {
-  const name = user.full_name || "Workspace User"; const [saved, setSaved] = useState(false);
-  return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">ACCOUNT</span><h2>My Profile</h2><p>Personal information and workspace preferences.</p></div></header><div className="profile-page"><div className="profile-identity"><div className="profile-avatar-large">{name[0]}</div><h3>{name}</h3><p>{user.email || "workspace.user@opstrack.example"}</p><span>Operations workspace member</span></div><form className="profile-form" onSubmit={(e) => { e.preventDefault(); setSaved(true); }}><h3>Personal information</h3><label>Full name<input defaultValue={name} /></label><label>Work email<input type="email" defaultValue={user.email || "workspace.user@opstrack.example"} /></label><label>Job title<input defaultValue="Operations Specialist" /></label><label>Calendar preference<select defaultValue="Week starts Monday"><option>Week starts Monday</option><option>Week starts Sunday</option></select></label><button className="workspace-primary">Save changes</button>{saved && <p className="save-note">Changes saved in this prototype.</p>}</form></div></section>;
+  const name = user.full_name || "Workspace User";
+  const [fullName, setFullName] = useState(name);
+  const [department, setDepartment] = useState(user.department || "");
+  const [password, setPassword] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  async function saveProfile(event) {
+    event.preventDefault();
+    setSaved(false); setError("");
+    try {
+      const payload = { full_name: fullName, department };
+      if (password) payload.password = password;
+      const updated = await apiRequest("/api/auth/me", { method: "PUT", body: JSON.stringify(payload) });
+      localStorage.setItem("user", JSON.stringify({ ...user, ...updated }));
+      setPassword("");
+      setSaved(true);
+    } catch (saveError) { setError(saveError.message); }
+  }
+  return <section className="workspace-view"><header className="workspace-header"><div><span className="page-eyebrow">ACCOUNT</span><h2>My Profile</h2><p>Personal information and account security.</p></div></header><div className="profile-page"><div className="profile-identity"><div className="profile-avatar-large">{fullName?.[0] || "U"}</div><h3>{fullName}</h3><p>{user.email}</p><span>{department || "Workspace member"}</span></div><form className="profile-form" onSubmit={saveProfile}><h3>Personal information</h3><label>Full name<input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></label><label>Work email<input type="email" value={user.email || ""} disabled /></label><label>Department/team<input value={department} onChange={(event) => setDepartment(event.target.value)} /></label><label>New password (optional)<input type="password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} /></label><button className="workspace-primary">Save changes</button>{error && <p className="settings-error" role="alert">{error}</p>}{saved && <p className="save-note">Profile changes saved.</p>}</form></div></section>;
+}
+
+export function AdminUsersView() {
+  const [users, setUsers] = useState([]);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({ full_name: "", email: "", role: "User", department: "", password: "", is_active: true });
+  const [adding, setAdding] = useState(false);
+
+  async function loadUsers() {
+    try { setUsers(await apiRequest("/api/auth/users")); setError(""); }
+    catch (loadError) { setError(loadError.message); }
+  }
+  useEffect(() => {
+    apiRequest("/api/auth/users")
+      .then(setUsers)
+      .catch((loadError) => setError(loadError.message));
+  }, []);
+
+  async function createUser(event) {
+    event.preventDefault();
+    setError("");
+    try {
+      await apiRequest("/api/auth/users", { method: "POST", body: JSON.stringify(form) });
+      setAdding(false);
+      setForm({ full_name: "", email: "", role: "User", department: "", password: "", is_active: true });
+      await loadUsers();
+    } catch (createError) { setError(createError.message); }
+  }
+
+  async function updateUser(user, changes) {
+    try { await apiRequest(`/api/auth/users/${user.id}`, { method: "PUT", body: JSON.stringify(changes) }); await loadUsers(); }
+    catch (updateError) { setError(updateError.message); }
+  }
+
+  return <section className="workspace-view">
+    <header className="workspace-header"><div><span className="page-eyebrow">ADMINISTRATION</span><h2>User Management</h2><p>Create and manage authenticated workspace accounts.</p></div><button className="workspace-primary" onClick={() => setAdding(true)}><Plus size={17} /> Add user</button></header>
+    {error && <p className="settings-error" role="alert">{error}</p>}
+    <div className="notification-list">{users.map((user) => <article className="notice" key={user.id}><div><h3>{user.full_name}</h3><p>{user.email} · {user.role} · {user.department || "No department"}</p></div><select value={user.role} onChange={(event) => updateUser(user, { role: event.target.value })}><option>User</option><option>Manager</option><option>Admin</option></select><button type="button" className="workspace-primary" onClick={() => updateUser(user, { is_active: !user.is_active })}>{user.is_active ? "Deactivate" : "Activate"}</button></article>)}</div>
+    {adding && <div className="workspace-dialog-backdrop"><form className="workspace-dialog" onSubmit={createUser}><h3>Create user</h3><label>Full name<input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} required /></label><label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label><label>Role<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option>User</option><option>Manager</option><option>Admin</option></select></label><label>Department<input value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} /></label><label>Password<input type="password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label><div className="dialog-actions"><button type="button" onClick={() => setAdding(false)}>Cancel</button><button className="workspace-primary">Create user</button></div></form></div>}
+  </section>;
 }

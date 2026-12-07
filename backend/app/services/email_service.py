@@ -2,6 +2,7 @@ import html
 import json
 import logging
 import os
+import base64
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -27,6 +28,7 @@ def send_email_message(
     subject: str,
     body: str,
     message_id: str | None = None,
+    attachments: list[dict] | None = None,
 ) -> None:
     load_backend_env()
     api_key = os.getenv("BREVO_API_KEY")
@@ -63,6 +65,14 @@ def send_email_message(
     }
     if message_id:
         payload["headers"] = {"X-Opstrack-Message-Id": message_id}
+    if attachments:
+        payload["attachment"] = [
+            {
+                "name": item["filename"],
+                "content": base64.b64encode(item["content"]).decode("ascii"),
+            }
+            for item in attachments
+        ]
 
     request = Request(
         BREVO_API_URL,

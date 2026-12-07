@@ -1,5 +1,5 @@
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   Search,
@@ -18,8 +18,13 @@ import {
 } from "../constants/recordOptions";
 import "../styles/records.css";
 import RecordWorkspace from "./RecordWorkspace";
+import {
+  formatDateTimeForTimeZone,
+  getBrowserTimeZone,
+} from "../utils/timeZone";
+import { apiRequest } from "../services/api";
 
-const types = ["Patch", "Issue", "Task"];
+const types = ["Issue", "Task"];
 
 const indianStates = [
   "Andhra Pradesh",
@@ -64,6 +69,8 @@ const unionTerritories = [
 ];
 
 const priorities = ["Critical", "High", "Medium", "Low"];
+const reminderOffsets = ["5", "10", "15", "30", "60"];
+const browserTimeZone = getBrowserTimeZone();
 
 const emptyForm = {
   title: "",
@@ -77,13 +84,19 @@ const emptyForm = {
   dueDate: "",
   dueTime: "",
   reminderFrequency: "",
-  reminderEnabled: true,
+  reminderEnabled: false,
+  reminderMode: "disabled",
+  reminderAt: "",
+  reminderOffsetChoice: "",
+  customReminderOffsetMinutes: "",
+  scheduledTimezone: browserTimeZone,
   extendedDueDate: "",
   description: "",
   assignedTo: "",
   team: "",
   contactPerson: "",
   contactEmail: "",
+  contactId: null,
   nextAction: "",
 };
 
@@ -123,6 +136,14 @@ export default function RecordsView({
   const [form, setForm] = useState(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
   const saveInProgress = useRef(false);
+  const [contacts, setContacts] = useState([]);
+  const [contactQuery, setContactQuery] = useState("");
+
+  useEffect(() => {
+    apiRequest("/api/contacts/")
+      .then(setContacts)
+      .catch(() => setContacts([]));
+  }, []);
 
   const activeRecords = useMemo(
     () => records.filter((record) => types.includes(record.type)),
@@ -183,12 +204,35 @@ export default function RecordsView({
       dueTime: record.dueTime || "",
       reminderFrequency: record.reminderFrequency || "",
       reminderEnabled: record.reminderEnabled !== false,
+      reminderMode:
+        record.reminderMode ||
+        (record.reminderFrequency ? "legacy" : "disabled"),
+      reminderAt: formatDateTimeForTimeZone(
+        record.reminderAt,
+        record.scheduledTimezone
+      ),
+      reminderOffsetChoice: reminderOffsets.includes(
+        String(record.reminderOffsetMinutes)
+      )
+        ? String(record.reminderOffsetMinutes)
+        : record.reminderOffsetMinutes
+          ? "custom"
+          : "",
+      customReminderOffsetMinutes: reminderOffsets.includes(
+        String(record.reminderOffsetMinutes)
+      )
+        ? ""
+        : record.reminderOffsetMinutes
+          ? String(record.reminderOffsetMinutes)
+          : "",
+      scheduledTimezone: record.scheduledTimezone || browserTimeZone,
       extendedDueDate: record.extendedDueDate || "",
       description: record.description || "",
       assignedTo: record.assignedTo || "",
       team: record.team || "",
       contactPerson: record.contactPerson || "",
       contactEmail: record.contactEmail || "",
+      contactId: record.contactId ?? null,
       nextAction: record.nextAction || "",
     });
 
@@ -336,7 +380,7 @@ export default function RecordsView({
       <div className="records-header">
         <div>
           <h2>{title}</h2>
-          <p>Manage patches, issues and tasks.</p>
+          <p>Manage tasks and issues.</p>
         </div>
 
         <button className="records-create-button" onClick={openCreate}>
@@ -724,9 +768,10 @@ export default function RecordsView({
                 </div>
 
                 <div className="records-form-group">
-                  <label>Due Date</label>
+                  <label>Scheduled Record Date</label>
                   <input
                     type="date"
+                    required={["offset", "custom"].includes(form.reminderMode)}
                     value={form.dueDate}
                     onChange={(e) =>
                       setForm({ ...form, dueDate: e.target.value })
@@ -747,62 +792,143 @@ export default function RecordsView({
 
               <div className="records-form-row">
                 <div className="records-form-group">
-                  <label>Due Time</label>
+                  <label>Scheduled Record Time</label>
                   <input
                     type="time"
+                    required={["offset", "custom"].includes(form.reminderMode)}
                     value={form.dueTime}
                     onChange={(e) =>
                       setForm({ ...form, dueTime: e.target.value })
                     }
                   />
+                  <small>Event and reminder time zone: {form.scheduledTimezone}</small>
                 </div>
 
                 <div className="records-form-group">
-                  <label>Reminder Frequency</label>
+                  <label>Reminder</label>
                   <select
-                    value={form.reminderFrequency}
-                    onChange={(e) =>
-                      setForm({ ...form, reminderFrequency: e.target.value })
-                    }
-                  >
-                    <option value="">Disabled</option>
-                    <option value="1">Every 1 hour</option>
-                    <option value="3">Every 3 hours</option>
-                    <option value="6">Every 6 hours</option>
-                    <option value="12">Every 12 hours</option>
-                    <option value="24">Every 24 hours</option>
-                  </select>
-                </div>
-
-                <div className="records-form-group">
-                  <label>Reminders</label>
-                  <select
-                    value={form.reminderEnabled ? "enabled" : "disabled"}
-                    onChange={(e) =>
+                    value={form.reminderMode}
+                    onChange={(e) => {
+                      const reminderMode = e.target.value;
                       setForm({
                         ...form,
-                        reminderEnabled: e.target.value === "enabled",
-                      })
-                    }
+                        reminderMode,
+                        reminderEnabled: reminderMode !== "disabled",
+                        reminderFrequency:
+                          reminderMode === "legacy"
+                            ? form.reminderFrequency
+                            : "",
+                        reminderAt:
+                          reminderMode === "custom" ? form.reminderAt : "",
+                        reminderOffsetChoice:
+                          reminderMode === "offset"
+                            ? form.reminderOffsetChoice
+                            : "",
+                      });
+                    }}
                   >
-                    <option value="enabled">Enabled</option>
                     <option value="disabled">Disabled</option>
+                    <option value="offset">Before scheduled time</option>
+                    <option value="custom">Custom reminder date/time</option>
+                    {editingId && form.reminderFrequency && (
+                      <option value="legacy">Keep existing repeat interval</option>
+                    )}
                   </select>
                 </div>
+
+                {form.reminderMode === "offset" && (
+                  <div className="records-form-group">
+                    <label>Reminder offset</label>
+                    <select
+                      required
+                      value={form.reminderOffsetChoice}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          reminderOffsetChoice: e.target.value,
+                          customReminderOffsetMinutes:
+                            e.target.value === "custom"
+                              ? form.customReminderOffsetMinutes
+                              : "",
+                        })
+                      }
+                    >
+                      <option value="">Choose offset</option>
+                      {reminderOffsets.map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes} minutes before
+                        </option>
+                      ))}
+                      <option value="custom">Custom interval</option>
+                    </select>
+                    {form.reminderOffsetChoice === "custom" && (
+                      <input
+                        aria-label="Custom reminder minutes"
+                        type="number"
+                        min="1"
+                        max="525600"
+                        required
+                        value={form.customReminderOffsetMinutes}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            customReminderOffsetMinutes: e.target.value,
+                          })
+                        }
+                        placeholder="Minutes before"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {form.reminderMode === "custom" && (
+                  <div className="records-form-group">
+                    <label>Custom reminder date and time</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={form.reminderAt}
+                      onChange={(e) =>
+                        setForm({ ...form, reminderAt: e.target.value })
+                      }
+                    />
+                  </div>
+                )}
+
+                {form.reminderMode === "legacy" && (
+                  <div className="records-form-group">
+                    <label>Existing repeat interval</label>
+                    <select
+                      required
+                      value={form.reminderFrequency}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          reminderFrequency: e.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Choose repeat interval</option>
+                      <option value="1">Every 1 hour</option>
+                      <option value="3">Every 3 hours</option>
+                      <option value="6">Every 6 hours</option>
+                      <option value="12">Every 12 hours</option>
+                      <option value="24">Every 24 hours</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
-              {editingId && (
-                <div className="records-form-group">
-                  <label>Assigned To</label>
-                  <input
-                    value={form.assignedTo}
-                    onChange={(e) =>
-                      setForm({ ...form, assignedTo: e.target.value })
-                    }
-                    placeholder="Assignee name"
-                  />
-                </div>
-              )}
+              <div className="records-form-group">
+                <label>Assigned To</label>
+                <input
+                  value={form.assignedTo}
+                  onChange={(e) =>
+                    setForm({ ...form, assignedTo: e.target.value })
+                  }
+                  placeholder="Assignee name or registered email"
+                />
+              </div>
 
               <div className="records-form-row">
                 {editingId && (
@@ -819,14 +945,45 @@ export default function RecordsView({
                 )}
 
                 <div className="records-form-group">
-                  <label>Contact Person</label>
+                  <label>Linked Contact</label>
                   <input
-                    value={form.contactPerson}
-                    onChange={(e) =>
-                      setForm({ ...form, contactPerson: e.target.value })
-                    }
-                    placeholder="Stakeholder name"
+                    list="record-contact-list"
+                    value={contactQuery}
+                    onChange={(event) => setContactQuery(event.target.value)}
+                    placeholder="Search existing contacts"
                   />
+                  <datalist id="record-contact-list">
+                    {contacts.map((contact) => (
+                      <option key={contact.id} value={`${contact.name} — ${contact.email}`} />
+                    ))}
+                  </datalist>
+                  <select
+                    value={form.contactId ?? ""}
+                    onChange={(event) => {
+                      const contactId = event.target.value ? Number(event.target.value) : null;
+                      const contact = contacts.find((item) => item.id === contactId);
+                      setContactQuery(contact ? `${contact.name} — ${contact.email}` : "");
+                      setForm({
+                        ...form,
+                        contactId,
+                        contactPerson: contact?.name || "",
+                        contactEmail: contact?.email || "",
+                      });
+                    }}
+                  >
+                    <option value="">No linked contact</option>
+                    {contacts
+                      .filter((contact) =>
+                        `${contact.name} ${contact.email} ${contact.team || ""}`
+                          .toLowerCase()
+                          .includes(contactQuery.toLowerCase())
+                      )
+                      .map((contact) => (
+                        <option key={contact.id} value={contact.id}>
+                          {contact.name} — {contact.email}
+                        </option>
+                      ))}
+                  </select>
                 </div>
               </div>
 

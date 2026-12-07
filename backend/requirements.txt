@@ -6,3 +6,8 @@ psycopg[binary]
 pwdlib[argon2]
 PyJWT
 email-validator
+pywebpush
+requests
+python-multipart
+openpyxl
+reportlab

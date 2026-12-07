@@ -19,14 +19,6 @@ async function handleAuthRequest(endpoint, userData, errorMessage) {
   return data;
 }
 
-export async function signupUser(userData) {
-  return await handleAuthRequest(
-    "signup",
-    userData,
-    "Signup failed"
-  );
-}
-
 export async function loginUser(userData) {
   const data = await handleAuthRequest(
     "login",

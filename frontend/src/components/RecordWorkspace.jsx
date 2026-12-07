@@ -1,13 +1,8 @@
 import { ArrowLeft, Mail, PlusCircle, Clock3 } from "lucide-react";
+import { formatDateDDMMYYYY } from "../utils/dateFormat";
 
 function formatDate(value) {
-  return value
-    ? new Date(`${value}T00:00:00`).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-    : "Not scheduled";
+  return value ? formatDateDDMMYYYY(value) : "Not scheduled";
 }
 
 export default function RecordWorkspace({
@@ -82,7 +77,7 @@ export default function RecordWorkspace({
             <span>Last Activity</span>
             <strong>
               {record.updatedAt
-                ? new Date(record.updatedAt).toLocaleDateString()
+                ? formatDateDDMMYYYY(record.updatedAt)
                 : "—"}
             </strong>
           </div>

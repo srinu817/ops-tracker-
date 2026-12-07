@@ -1,10 +1,18 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    true,
+)
 
 from app.database.connection import Base
-
-from app.database.connection import get_db
 
 
 class Notification(Base):
@@ -36,6 +44,12 @@ class Notification(Base):
     reminder_delivery_id = Column(Integer, nullable=True)
 
     is_read = Column(Boolean, default=False, nullable=False)
+    in_app_enabled = Column(
+        Boolean,
+        default=True,
+        nullable=False,
+        server_default=true(),
+    )
 
     created_at = Column(
         DateTime(timezone=True),
