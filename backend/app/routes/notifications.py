@@ -284,11 +284,6 @@ def register_push_subscription(
         .filter(PushSubscription.endpoint == endpoint)
         .first()
     )
-    if subscription is not None and subscription.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This browser subscription is linked to another account. Unsubscribe it before switching accounts.",
-        )
     try:
         if subscription is None:
             subscription = PushSubscription(
@@ -300,6 +295,23 @@ def register_push_subscription(
             )
             db.add(subscription)
         else:
+            if subscription.user_id != current_user.id:
+                (
+                    db.query(PushDelivery)
+                    .filter(
+                        PushDelivery.subscription_id == subscription.id,
+                        PushDelivery.provider_accepted_at.is_(None),
+                        PushDelivery.failed_at.is_(None),
+                    )
+                    .update(
+                        {
+                            "failed_at": datetime.now(timezone.utc),
+                            "last_error": "Push subscription ownership changed.",
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                subscription.user_id = current_user.id
             subscription.p256dh = payload.keys.p256dh
             subscription.auth = payload.keys.auth
             subscription.is_active = True
@@ -312,16 +324,38 @@ def register_push_subscription(
             .first()
         )
         if subscription is None:
-            raise
-        if subscription.user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="This browser subscription is linked to another account. Unsubscribe it before switching accounts.",
+                detail="Browser push subscription could not be registered.",
+            ) from None
+        if subscription.user_id != current_user.id:
+            (
+                db.query(PushDelivery)
+                .filter(
+                    PushDelivery.subscription_id == subscription.id,
+                    PushDelivery.provider_accepted_at.is_(None),
+                    PushDelivery.failed_at.is_(None),
+                )
+                .update(
+                    {
+                        "failed_at": datetime.now(timezone.utc),
+                        "last_error": "Push subscription ownership changed.",
+                    },
+                    synchronize_session=False,
+                )
             )
+            subscription.user_id = current_user.id
         subscription.p256dh = payload.keys.p256dh
         subscription.auth = payload.keys.auth
         subscription.is_active = True
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Browser push subscription could not be registered.",
+            ) from None
     return {"message": "Browser push subscription registered."}
 
 
@@ -365,7 +399,7 @@ def send_test_push(
         message="Browser push is connected to this device.",
         notification_type="push_test",
         record_id=None,
-        in_app_enabled=False,
+        in_app_enabled=True,
     )
     db.add(notification)
     db.flush()
@@ -379,26 +413,24 @@ def send_test_push(
     notification_id = notification.id
     db.commit()
 
-    delivered_count = deliver_pending_pushes(db, {notification_id})
-    total_count = db.query(PushDelivery).filter(
-        PushDelivery.notification_id == notification_id
+    delivery_result = deliver_pending_pushes(db, {notification_id})
+    failed_count = db.query(PushDelivery).filter(
+        PushDelivery.notification_id == notification_id,
+        PushDelivery.failed_at.isnot(None),
     ).count()
-    if delivered_count != total_count:
-        failed_count = db.query(PushDelivery).filter(
-            PushDelivery.notification_id == notification_id,
-            PushDelivery.failed_at.isnot(None),
-        ).count()
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=(
-                f"Push delivery succeeded on {delivered_count} of {total_count} "
-                f"device(s); {failed_count} failed permanently and remaining "
-                "deliveries may be retried."
-            ),
-        )
+    pending_count = db.query(PushDelivery).filter(
+        PushDelivery.notification_id == notification_id,
+        PushDelivery.provider_accepted_at.is_(None),
+        PushDelivery.failed_at.is_(None),
+    ).count()
     return {
-        "message": "Test notification delivered.",
-        "delivered": delivered_count,
+        "message": "Push requests were processed; provider acceptance does not confirm display.",
+        "notification_created": True,
+        "push_attempted": delivery_result["attempted"],
+        "provider_accepted": delivery_result["provider_accepted"],
+        "push_failed": failed_count,
+        "push_pending": pending_count,
+        "displayed": None,
     }
 
 
@@ -509,6 +541,7 @@ def mark_all_notifications_read(
         .filter(
             Notification.user_id == current_user.id,
             Notification.is_read.is_(False),
+            Notification.in_app_enabled.is_(True),
         )
         .all()
     )

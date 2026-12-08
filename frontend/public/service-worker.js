@@ -16,24 +16,51 @@ self.addEventListener("push", (event) => {
     : "";
   const destination = recordId
     ? `/dashboard?recordId=${encodeURIComponent(recordId)}`
-    : "/dashboard";
+    : "/dashboard?view=notifications";
   const requestedUrl =
     typeof payload.url === "string" && payload.url.startsWith("/")
       ? payload.url
       : destination;
 
+  const title =
+    typeof payload.title === "string" && payload.title.trim()
+      ? payload.title
+      : "OpsTrack notification";
+  const body = typeof payload.body === "string" ? payload.body : "";
+  const tag =
+    typeof payload.tag === "string" ? payload.tag : undefined;
+
   event.waitUntil(
-    self.registration.showNotification(
-      typeof payload.title === "string" && payload.title.trim()
-        ? payload.title
-        : "OpsTrack notification",
-      {
-        body: typeof payload.body === "string" ? payload.body : "",
+    (async () => {
+      const clients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const focusedClient = clients.find(
+        (client) =>
+          new URL(client.url).origin === self.location.origin &&
+          client.visibilityState === "visible" &&
+          client.focused,
+      );
+
+      if (focusedClient) {
+        focusedClient.postMessage({
+          type: "opstrack-push",
+          title,
+          body,
+          url: requestedUrl,
+          recordId,
+        });
+        return;
+      }
+
+      await self.registration.showNotification(title, {
+        body,
         icon: "/favicon.svg",
-        tag: typeof payload.tag === "string" ? payload.tag : undefined,
+        tag,
         data: { url: requestedUrl, recordId },
-      },
-    ),
+      });
+    })(),
   );
 });
 
@@ -47,7 +74,7 @@ self.addEventListener("notificationclick", (event) => {
         : "";
       const fallbackUrl = recordId
         ? `/dashboard?recordId=${encodeURIComponent(recordId)}`
-        : "/dashboard";
+        : "/dashboard?view=notifications";
       const candidate =
         typeof data.url === "string" && data.url.startsWith("/")
           ? data.url

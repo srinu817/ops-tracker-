@@ -1183,13 +1183,17 @@ function Dashboard() {
   } = useOpsTrack();
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activePage, setActivePage] = useState(() =>
-    searchParams.get("view") === "users" ? "User Management" : "Dashboard"
-  );
+  const [activePage, setActivePage] = useState(() => {
+    const view = searchParams.get("view");
+    if (view === "users") return "User Management";
+    if (view === "notifications") return "Notifications";
+    return "Dashboard";
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [notificationError, setNotificationError] = useState("");
   const requestedRecordId = searchParams.get("recordId");
   const deepLinkedRecord = requestedRecordId
     ? records.find(
@@ -1204,55 +1208,37 @@ function Dashboard() {
     if (deepLinkedRecord) openRecord(deepLinkedRecord.id);
   }, [deepLinkedRecord, openRecord]);
 
-  // FIXED: Load notifications and safely handle API response.
   useEffect(() => {
     let mounted = true;
 
     async function loadNotifications() {
       try {
-        const response = await apiRequest("/notifications/");
-
-        let data;
-
-        // Handle Fetch Response objects.
-        if (response && typeof response.json === "function") {
-          if (!response.ok) {
-            throw new Error("Failed to load notifications");
-          }
-
-          data = await response.json();
-        } else {
-          // Handle already-parsed JSON responses.
-          data = response;
-        }
-
-        // Support plain arrays and wrapped API responses.
-        const items = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.notifications)
-            ? data.notifications
-            : Array.isArray(data?.items)
-              ? data.items
-              : [];
-
+        const items = await apiRequest("/notifications/");
         if (mounted) {
-          setNotifications(items);
+          setNotifications(Array.isArray(items) ? items : []);
+          setNotificationError("");
         }
       } catch (error) {
         console.error("Failed to load notifications:", error);
-
         if (mounted) {
-          setNotifications([]);
+          setNotificationError(error.message);
         }
       }
     }
 
     loadNotifications();
-
+    const handlePushMessage = (event) => {
+      if (event.data?.type === "opstrack-push") loadNotifications();
+    };
+    const handleNotificationUpdate = () => loadNotifications();
+    navigator.serviceWorker?.addEventListener("message", handlePushMessage);
+    window.addEventListener("opstrack-notifications-updated", handleNotificationUpdate);
     const interval = window.setInterval(loadNotifications, 30000);
 
     return () => {
       mounted = false;
+      navigator.serviceWorker?.removeEventListener("message", handlePushMessage);
+      window.removeEventListener("opstrack-notifications-updated", handleNotificationUpdate);
       window.clearInterval(interval);
     };
   }, []);
@@ -1381,12 +1367,27 @@ function Dashboard() {
   }
 
   function openNotificationRecord(recordId) {
+    if (!recordId) {
+      setActivePage("Notifications");
+      setSearchParams({ view: "notifications" });
+      setSidebarOpen(false);
+      setNotificationOpen(false);
+      setProfileMenuOpen(false);
+      return;
+    }
+
     const record = records.find(
       (item) =>
         String(item.backendId) === String(recordId) ||
         String(item.id) === String(recordId)
     );
-    if (record) openRecord(record.id);
+    if (!record) {
+      setActivePage("Notifications");
+      setSearchParams({ view: "notifications" });
+      setNotificationOpen(false);
+      return;
+    }
+    openRecord(record.id);
     setActivePage("Records");
     setSidebarOpen(false);
     setNotificationOpen(false);
@@ -1394,7 +1395,7 @@ function Dashboard() {
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
-        next.set("recordId", String(record?.backendId ?? recordId));
+        next.set("recordId", String(record.backendId));
         return next;
       },
       { replace: true }
@@ -1627,18 +1628,22 @@ function Dashboard() {
                           key={item.id}
                           onClick={async () => {
                             if (!item.is_read) {
-                              await apiRequest(
-                                `/notifications/${item.id}/read`,
-                                { method: "PATCH" }
-                              );
-
-                              setNotifications((current) =>
-                                current.map((notice) =>
-                                  notice.id === item.id
-                                    ? { ...notice, is_read: true }
-                                    : notice
-                                )
-                              );
+                              try {
+                                await apiRequest(
+                                  `/notifications/${item.id}/read`,
+                                  { method: "PATCH" }
+                                );
+                                setNotifications((current) =>
+                                  current.map((notice) =>
+                                    notice.id === item.id
+                                      ? { ...notice, is_read: true }
+                                      : notice
+                                  )
+                                );
+                                setNotificationError("");
+                              } catch (error) {
+                                setNotificationError(error.message);
+                              }
                             }
 
                             openNotificationRecord(item.record_id);
@@ -1655,6 +1660,11 @@ function Dashboard() {
                       <Bell size={23} />
                       <p>No notifications available.</p>
                     </div>
+                  )}
+                  {notificationError && (
+                    <p className="settings-error" role="alert">
+                      {notificationError}
+                    </p>
                   )}
                 </div>
               )}

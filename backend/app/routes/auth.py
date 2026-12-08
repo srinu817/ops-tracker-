@@ -1,5 +1,8 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
@@ -15,6 +18,10 @@ from app.core.security import (
     create_access_token
 )
 from app.core.dependencies import get_current_user
+from app.services.notification_service import create_account_notification
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -128,9 +135,30 @@ def create_user(
         is_active=payload.is_active,
         hashed_password=hash_password(payload.password),
     )
-    db.add(user)
-    db.commit()
+    try:
+        db.add(user)
+        db.flush()
+        create_account_notification(
+            db,
+            user=user,
+            actor=admin,
+            title="Your OpsTrack account is ready",
+            message="An administrator created your OpsTrack account.",
+            notification_type="account_created",
+        )
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already registered",
+        ) from error
     db.refresh(user)
+    logger.info(
+        "Administrator created a user account (actor_id=%s, user_id=%s).",
+        admin.id,
+        user.id,
+    )
     return user
 
 
@@ -154,6 +182,9 @@ def update_user(
     if "password" in changes:
         user.hashed_password = hash_password(changes.pop("password"))
 
+    previous_role = user.role
+    previous_is_active = user.is_active
+
     if changes.get("is_active") is False and user.role == "Admin":
         active_admins = db.query(User).filter(User.role == "Admin", User.is_active == True).count()
         if active_admins <= 1:
@@ -165,8 +196,55 @@ def update_user(
 
     for key, value in changes.items():
         setattr(user, key, value)
-    db.commit()
+    role_changed = user.role != previous_role
+    active_changed = user.is_active != previous_is_active
+    if role_changed:
+        create_account_notification(
+            db,
+            user=user,
+            actor=admin,
+            title="Your OpsTrack role changed",
+            message=f"Your OpsTrack role is now {user.role}.",
+            notification_type="account_role_changed",
+        )
+    if active_changed:
+        active = user.is_active
+        create_account_notification(
+            db,
+            user=user,
+            actor=admin,
+            title=(
+                "Your OpsTrack account was reactivated"
+                if active
+                else "Your OpsTrack account was deactivated"
+            ),
+            message=(
+                "You can sign in to OpsTrack again."
+                if active
+                else "Your OpsTrack account has been deactivated."
+            ),
+            notification_type=(
+                "account_reactivated" if active else "account_deactivated"
+            ),
+        )
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already registered",
+        ) from error
     db.refresh(user)
+    if role_changed or active_changed:
+        logger.info(
+            "Administrator updated user access (actor_id=%s, user_id=%s, "
+            "role_changed=%s, active_changed=%s).",
+            admin.id,
+            user.id,
+            role_changed,
+            active_changed,
+        )
     return user
 
 

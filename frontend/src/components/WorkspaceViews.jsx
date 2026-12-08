@@ -56,19 +56,27 @@ export function NotificationsView({ onOpenRecord }) {
     async function loadNotifications() {
       try {
         const items = await apiRequest("/notifications/");
-        if (mounted) setNotifications(items);
+        if (mounted) {
+          setNotifications(items);
+          setActionError("");
+        }
       } catch (error) {
-        console.error("Failed to load notifications:", error);
+        if (mounted) setActionError(error.message);
       } finally {
         if (mounted) setLoading(false);
       }
     }
 
     loadNotifications();
+    const handlePushMessage = (event) => {
+      if (event.data?.type === "opstrack-push") loadNotifications();
+    };
+    navigator.serviceWorker?.addEventListener("message", handlePushMessage);
     const interval = window.setInterval(loadNotifications, 30000);
 
     return () => {
       mounted = false;
+      navigator.serviceWorker?.removeEventListener("message", handlePushMessage);
       window.clearInterval(interval);
     };
   }, []);
@@ -81,6 +89,7 @@ export function NotificationsView({ onOpenRecord }) {
       setNotifications((items) =>
         items.map((item) => item.id === notification.id ? { ...item, is_read: true } : item)
       );
+      window.dispatchEvent(new Event("opstrack-notifications-updated"));
     } catch (error) {
       setActionError(error.message);
       throw error;
@@ -92,6 +101,7 @@ export function NotificationsView({ onOpenRecord }) {
     try {
       await apiRequest("/notifications/read-all", { method: "PATCH" });
       setNotifications((items) => items.map((item) => ({ ...item, is_read: true })));
+      window.dispatchEvent(new Event("opstrack-notifications-updated"));
     } catch (error) {
       setActionError(error.message);
     }
@@ -199,13 +209,12 @@ export function ProfileView({ user }) {
 export function AdminUsersView() {
   const [users, setUsers] = useState([]);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [form, setForm] = useState({ full_name: "", email: "", role: "User", department: "", password: "", is_active: true });
   const [adding, setAdding] = useState(false);
+  const [savingCreate, setSavingCreate] = useState(false);
+  const [savingUserId, setSavingUserId] = useState(null);
 
-  async function loadUsers() {
-    try { setUsers(await apiRequest("/api/auth/users")); setError(""); }
-    catch (loadError) { setError(loadError.message); }
-  }
   useEffect(() => {
     apiRequest("/api/auth/users")
       .then(setUsers)
@@ -215,23 +224,61 @@ export function AdminUsersView() {
   async function createUser(event) {
     event.preventDefault();
     setError("");
+    setMessage("");
+    if (form.full_name.trim().length < 2) {
+      setError("Enter a full name with at least two characters.");
+      return;
+    }
+    setSavingCreate(true);
     try {
-      await apiRequest("/api/auth/users", { method: "POST", body: JSON.stringify(form) });
+      const created = await apiRequest("/api/auth/users", {
+        method: "POST",
+        body: JSON.stringify({
+          ...form,
+          full_name: form.full_name.trim(),
+          email: form.email.trim(),
+        }),
+      });
+      setUsers((current) =>
+        [...current, created].sort((left, right) =>
+          left.full_name.localeCompare(right.full_name),
+        ),
+      );
       setAdding(false);
       setForm({ full_name: "", email: "", role: "User", department: "", password: "", is_active: true });
-      await loadUsers();
-    } catch (createError) { setError(createError.message); }
+      setMessage(`Account created for ${created.full_name}.`);
+    } catch (createError) {
+      setError(createError.message);
+    } finally {
+      setSavingCreate(false);
+    }
   }
 
   async function updateUser(user, changes) {
-    try { await apiRequest(`/api/auth/users/${user.id}`, { method: "PUT", body: JSON.stringify(changes) }); await loadUsers(); }
-    catch (updateError) { setError(updateError.message); }
+    setError("");
+    setMessage("");
+    setSavingUserId(user.id);
+    try {
+      const updated = await apiRequest(`/api/auth/users/${user.id}`, {
+        method: "PUT",
+        body: JSON.stringify(changes),
+      });
+      setUsers((current) =>
+        current.map((item) => item.id === updated.id ? updated : item),
+      );
+      setMessage(`Changes saved for ${updated.full_name}.`);
+    } catch (updateError) {
+      setError(updateError.message);
+    } finally {
+      setSavingUserId(null);
+    }
   }
 
   return <section className="workspace-view">
-    <header className="workspace-header"><div><span className="page-eyebrow">ADMINISTRATION</span><h2>User Management</h2><p>Create and manage authenticated workspace accounts.</p></div><button className="workspace-primary" onClick={() => setAdding(true)}><Plus size={17} /> Add user</button></header>
-    {error && <p className="settings-error" role="alert">{error}</p>}
-    <div className="notification-list">{users.map((user) => <article className="notice" key={user.id}><div><h3>{user.full_name}</h3><p>{user.email} · {user.role} · {user.department || "No department"}</p></div><select value={user.role} onChange={(event) => updateUser(user, { role: event.target.value })}><option>User</option><option>Manager</option><option>Admin</option></select><button type="button" className="workspace-primary" onClick={() => updateUser(user, { is_active: !user.is_active })}>{user.is_active ? "Deactivate" : "Activate"}</button></article>)}</div>
-    {adding && <div className="workspace-dialog-backdrop"><form className="workspace-dialog" onSubmit={createUser}><h3>Create user</h3><label>Full name<input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} required /></label><label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label><label>Role<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option>User</option><option>Manager</option><option>Admin</option></select></label><label>Department<input value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} /></label><label>Password<input type="password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label><div className="dialog-actions"><button type="button" onClick={() => setAdding(false)}>Cancel</button><button className="workspace-primary">Create user</button></div></form></div>}
+    <header className="workspace-header"><div><span className="page-eyebrow">ADMINISTRATION</span><h2>User Management</h2><p>Create and manage authenticated workspace accounts.</p></div><button type="button" className="workspace-primary" onClick={() => { setError(""); setMessage(""); setAdding(true); }}><Plus size={17} /> Add user</button></header>
+    {error && !adding && <p className="settings-error" role="alert">{error}</p>}
+    {message && <p className="save-note" role="status">{message}</p>}
+    <div className="notification-list admin-user-list">{users.map((user) => <article className="admin-user-card" key={user.id}><div className="admin-user-details"><h3>{user.full_name}</h3><p>{user.email} · {user.department || "No department"}</p><small>{user.is_active ? "Active" : "Inactive"}</small></div><div className="admin-user-actions"><label>Role<select aria-label={`Role for ${user.full_name}`} value={user.role} disabled={savingUserId !== null} onChange={(event) => updateUser(user, { role: event.target.value })}><option>User</option><option>Manager</option><option>Admin</option></select></label><button type="button" className="workspace-primary" disabled={savingUserId !== null} onClick={() => { if (user.is_active && !window.confirm(`Deactivate ${user.full_name}?`)) return; updateUser(user, { is_active: !user.is_active }); }}>{savingUserId === user.id ? "Saving…" : user.is_active ? "Deactivate" : "Reactivate"}</button></div></article>)}</div>
+    {adding && <div className="workspace-dialog-backdrop"><form className="workspace-dialog admin-user-dialog" onSubmit={createUser} role="dialog" aria-modal="true" aria-labelledby="create-user-heading"><h3 id="create-user-heading">Create user</h3>{error && <p className="settings-error" role="alert">{error}</p>}<label>Full name<input autoComplete="name" minLength={2} maxLength={100} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} required /></label><label>Email<input type="email" autoComplete="email" maxLength={255} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label><label>Role<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option>User</option><option>Manager</option><option>Admin</option></select></label><label>Department<input maxLength={100} value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} /></label><label>Password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label><div className="dialog-actions"><button type="button" disabled={savingCreate} onClick={() => setAdding(false)}>Cancel</button><button type="submit" className="workspace-primary" disabled={savingCreate}>{savingCreate ? "Creating…" : "Create user"}</button></div></form></div>}
   </section>;
 }

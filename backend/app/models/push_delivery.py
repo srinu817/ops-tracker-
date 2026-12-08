@@ -21,7 +21,12 @@ class PushDelivery(Base):
             "subscription_id",
             name="uq_push_delivery_notification_subscription",
         ),
-        Index("ix_push_delivery_due", "next_attempt_at", "delivered_at", "failed_at"),
+        Index(
+            "ix_push_delivery_due",
+            "next_attempt_at",
+            "provider_accepted_at",
+            "failed_at",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -42,6 +47,7 @@ class PushDelivery(Base):
         default=lambda: datetime.now(timezone.utc),
     )
     attempted_at = Column(DateTime(timezone=True), nullable=True)
+    provider_accepted_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     failed_at = Column(DateTime(timezone=True), nullable=True)
     last_error = Column(Text, nullable=True)

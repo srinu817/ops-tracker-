@@ -71,10 +71,13 @@ python -m app.reminder_worker
 ```
 
 Run the frontend over `http://localhost` or HTTPS, sign in, and enable Browser /
-desktop push under Settings. Click **Send test notification** to verify actual
-delivery to the current account's subscribed browser devices. A real device
-test requires permission, a live push endpoint, and valid production VAPID
-configuration.
+desktop push under Settings. Permission is requested only after enabling the
+setting. Click **Send test notification** to verify that requests reach the
+push provider for the current account's subscribed browser devices. A provider
+acceptance is not confirmation that the browser or operating system displayed
+the notification; this application does not currently collect display
+acknowledgements. A real device test requires permission, a live push endpoint,
+the running worker, and valid production VAPID configuration.
 
 ## Operational behavior
 
@@ -84,7 +87,8 @@ configuration.
   endpoint sends only to that user's active subscriptions.
 - Expired endpoints (HTTP 404/410) are deactivated. Permanent client errors
   fail the delivery; transient/network errors are retried with bounded
-  backoff.
+  backoff. The API reports notification creation, attempts, provider
+  acceptance, failures, and queued retries separately.
 - The private key is validated as unencrypted P-256 PEM and checked against the
   configured public key before it is used. It is converted to a `py-vapid`
   signer object because `pywebpush` does not accept PEM contents as its

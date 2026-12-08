@@ -67,6 +67,7 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     apply_sqlite_compatibility_updates(engine)
     run_database_migrations()
+    create_initial_admin()
     vapid_diagnostics = get_vapid_diagnostics()
     if vapid_diagnostics:
         logger.warning(
@@ -116,13 +117,3 @@ def home():
 @app.get("/api/auth/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    apply_sqlite_compatibility_updates(engine)
-    run_database_migrations()
-
-    create_initial_admin()
-
-    yield

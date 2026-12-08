@@ -126,6 +126,50 @@ def _create_user_notification(
     return notification
 
 
+def create_account_notification(
+    db: Session,
+    *,
+    user: User,
+    actor: User,
+    title: str,
+    message: str,
+    notification_type: str,
+) -> Notification | None:
+    if user.id == actor.id:
+        return None
+
+    notification = Notification(
+        user_id=user.id,
+        title=title,
+        message=message,
+        notification_type=notification_type,
+        record_id=None,
+        is_read=False,
+        in_app_enabled=True,
+    )
+    db.add(notification)
+    db.flush()
+
+    if _preferences_for_user(db, user.id)["browser_push"]:
+        subscriptions = (
+            db.query(PushSubscription)
+            .filter(
+                PushSubscription.user_id == user.id,
+                PushSubscription.is_active.is_(True),
+            )
+            .all()
+        )
+        for subscription in subscriptions:
+            db.add(
+                PushDelivery(
+                    notification_id=notification.id,
+                    subscription_id=subscription.id,
+                    next_attempt_at=datetime.now(datetime_timezone.utc),
+                )
+            )
+    return notification
+
+
 def _resolve_assignee(db: Session, assigned_to: str | None) -> User | None:
     identifier = (assigned_to or "").strip().casefold()
     if not identifier:

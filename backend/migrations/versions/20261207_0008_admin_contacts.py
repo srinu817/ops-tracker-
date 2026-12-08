@@ -32,14 +32,6 @@ def upgrade() -> None:
                 sa.Column("department", sa.String(length=100), nullable=True),
             )
 
-        # Existing users are not public accounts and should remain usable.
-        op.execute(
-            sa.text(
-                "UPDATE users SET role = 'Admin' "
-                "WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1)"
-            )
-        )
-
     if "records" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("records")}
         if "contact_id" not in columns:

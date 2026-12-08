@@ -11,6 +11,10 @@ import {
 } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
 import { apiRequest } from "../services/api";
+import {
+  subscribeBrowserPush,
+  supportsBrowserPush,
+} from "../services/pushNotifications";
 import "../styles/settings.css";
 
 const DEFAULT_NOTIFICATION_PREFERENCES = {
@@ -55,13 +59,6 @@ const NOTIFICATION_OPTIONS = [
   },
 ];
 
-function decodeVapidKey(value) {
-  const padding = "=".repeat((4 - (value.length % 4)) % 4);
-  const base64 = `${value}${padding}`.replace(/-/g, "+").replace(/_/g, "/");
-  const raw = window.atob(base64);
-  return Uint8Array.from(raw, (character) => character.charCodeAt(0));
-}
-
 export default function SettingsView() {
   const {
     records = [],
@@ -85,13 +82,12 @@ export default function SettingsView() {
   const [pushSubscriptions, setPushSubscriptions] = useState([]);
   const [pushTestLoading, setPushTestLoading] = useState(false);
   const [pushTestMessage, setPushTestMessage] = useState("");
+  const [notificationPermission, setNotificationPermission] = useState(
+    () => window.Notification?.permission || "unsupported",
+  );
 
   const theme = settings.theme || "light";
-  const supportsBrowserPush =
-    typeof window !== "undefined" &&
-    "serviceWorker" in navigator &&
-    "PushManager" in window &&
-    "Notification" in window;
+  const browserPushSupported = supportsBrowserPush();
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -189,10 +185,8 @@ export default function SettingsView() {
           ...notificationPreferences,
           [key]: enabled,
         });
-        if (key === "browser_push" && !enabled && supportsBrowserPush) {
-          const registration = await navigator.serviceWorker.getRegistration(
-            "/"
-          );
+        if (key === "browser_push" && !enabled && browserPushSupported) {
+          const registration = await navigator.serviceWorker.getRegistration("/");
           const subscription = await registration?.pushManager.getSubscription();
           if (subscription) {
             await apiRequest("/notifications/push/subscriptions", {
@@ -201,6 +195,7 @@ export default function SettingsView() {
             });
             await subscription.unsubscribe();
           }
+          setNotificationPermission(window.Notification.permission);
           const currentSubscriptions = await apiRequest(
             "/notifications/push/subscriptions",
           );
@@ -209,32 +204,11 @@ export default function SettingsView() {
         return;
       }
 
-      if (!supportsBrowserPush) {
-        throw new Error("This browser does not support Web Push notifications.");
+      if (!browserPushSupported) {
+        throw new Error("Browser push requires a supported browser and HTTPS.");
       }
-      const { public_key: publicKey } = await apiRequest(
-        "/notifications/push/public-key",
-      );
-      const permission = await window.Notification.requestPermission();
-      if (permission !== "granted") {
-        throw new Error("Allow browser notifications to enable desktop push.");
-      }
-
-      const registration = await navigator.serviceWorker.register(
-        "/service-worker.js"
-      );
-      await navigator.serviceWorker.ready;
-      const subscription =
-        (await registration.pushManager.getSubscription()) ||
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: decodeVapidKey(publicKey),
-        }));
-
-      await apiRequest("/notifications/push/subscriptions", {
-        method: "POST",
-        body: JSON.stringify(subscription.toJSON()),
-      });
+      await subscribeBrowserPush();
+      setNotificationPermission(window.Notification.permission);
       await savePreferences({
         ...notificationPreferences,
         browser_push: true,
@@ -242,8 +216,10 @@ export default function SettingsView() {
       setPushSubscriptions(
         await apiRequest("/notifications/push/subscriptions"),
       );
-      setPushConfiguration({ configured: true });
     } catch (error) {
+      if ("Notification" in window) {
+        setNotificationPermission(window.Notification.permission);
+      }
       setPreferencesError(error.message);
     }
   }
@@ -256,7 +232,11 @@ export default function SettingsView() {
         method: "POST",
       });
       setPushTestMessage(
-        `Delivered to ${result.delivered} device(s). Check your browser notification.`,
+        `${result.notification_created ? "Notification created." : ""} ` +
+          `${result.push_attempted} push request(s) attempted; ` +
+          `${result.provider_accepted} accepted by the push provider; ` +
+          `${result.push_failed} failed; ${result.push_pending} queued for retry. ` +
+          "Provider acceptance does not confirm that the notification was displayed.",
       );
     } catch (error) {
       setPushTestMessage(error.message);
@@ -372,15 +352,24 @@ export default function SettingsView() {
             })}
           </div>
         )}
-        {!supportsBrowserPush && (
+        {!browserPushSupported && (
           <p className="settings-notification-status">
             Browser push requires a supported browser and a secure HTTPS
             connection.
           </p>
         )}
-        {supportsBrowserPush && (
+        {browserPushSupported && (
           <div className="settings-notification-status" aria-live="polite">
             <p>
+              Browser permission:{" "}
+              {notificationPermission === "granted"
+                ? "allowed"
+                : notificationPermission === "denied"
+                  ? "blocked in browser settings"
+                  : notificationPermission === "default"
+                    ? "not requested"
+                    : "unavailable"}
+              {" · "}
               API configuration:{" "}
               {pushConfiguration === null
                 ? "checking..."

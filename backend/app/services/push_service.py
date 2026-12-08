@@ -37,7 +37,7 @@ def _claim_pending_deliveries(
     query = (
         db.query(PushDelivery)
         .filter(
-            PushDelivery.delivered_at.is_(None),
+            PushDelivery.provider_accepted_at.is_(None),
             PushDelivery.failed_at.is_(None),
             PushDelivery.attempts < MAX_PUSH_ATTEMPTS,
             PushDelivery.next_attempt_at <= now,
@@ -61,6 +61,7 @@ def _claim_pending_deliveries(
             subscription is None
             or not subscription.is_active
             or notification is None
+            or notification.user_id != subscription.user_id
         ):
             delivery.failed_at = now
             delivery.last_error = "Push subscription or notification is unavailable."
@@ -90,19 +91,21 @@ def _claim_pending_deliveries(
 def deliver_pending_pushes(
     db: Session,
     notification_ids: set[int] | None = None,
-) -> int:
+) -> dict[str, int]:
     try:
         settings = get_vapid_settings()
     except VapidConfigurationError as error:
-        logger.debug("Web Push delivery is disabled: %s", error)
-        return 0
+        logger.debug("Web Push delivery is unavailable: %s", error)
+        return {"attempted": 0, "provider_accepted": 0, "failed": 0}
 
     private_key = settings.private_key
     subject = settings.subject
     vapid_signer = Vapid.from_pem(private_key.encode("utf-8"))
     now = datetime.now(timezone.utc)
     claimed = _claim_pending_deliveries(db, now, notification_ids)
-    delivered = 0
+    attempted = len(claimed)
+    provider_accepted = 0
+    failed = 0
 
     for item in claimed:
         payload = {
@@ -111,7 +114,7 @@ def deliver_pending_pushes(
             "url": (
                 f"/dashboard?recordId={item['record_id']}"
                 if item["record_id"]
-                else "/dashboard"
+                else "/dashboard?view=notifications"
             ),
             "recordId": item["record_id"],
             "tag": f"opstrack-notification-{item['notification_id']}",
@@ -136,6 +139,12 @@ def deliver_pending_pushes(
             status_code = getattr(response, "status_code", None)
             delivery = db.get(PushDelivery, item["delivery_id"])
             subscription = db.get(PushSubscription, item["subscription_id"])
+            if delivery is None:
+                logger.warning(
+                    "Web Push delivery disappeared during processing (delivery_id=%s).",
+                    item["delivery_id"],
+                )
+                continue
             if status_code in {404, 410} and subscription is not None:
                 subscription.is_active = False
                 delivery.failed_at = datetime.now(timezone.utc)
@@ -152,6 +161,7 @@ def deliver_pending_pushes(
                 f"error_type={type(error).__name__})."
             )
             db.commit()
+            failed += 1
             logger.warning(
                 "Web Push delivery failed (delivery_id=%s, status=%s, error_type=%s).",
                 item["delivery_id"],
@@ -160,14 +170,23 @@ def deliver_pending_pushes(
             )
         else:
             delivery = db.get(PushDelivery, item["delivery_id"])
-            delivery.delivered_at = datetime.now(timezone.utc)
+            if delivery is None:
+                logger.warning(
+                    "Web Push delivery disappeared after provider acceptance (delivery_id=%s).",
+                    item["delivery_id"],
+                )
+                continue
+            delivery.provider_accepted_at = datetime.now(timezone.utc)
             delivery.last_error = None
             db.commit()
-            delivered += 1
+            provider_accepted += 1
             logger.info(
-                "Web Push delivery succeeded (delivery_id=%s, subscription_id=%s).",
+                "Web Push provider accepted the delivery (delivery_id=%s).",
                 item["delivery_id"],
-                item["subscription_id"],
             )
 
-    return delivered
+    return {
+        "attempted": attempted,
+        "provider_accepted": provider_accepted,
+        "failed": failed,
+    }

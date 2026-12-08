@@ -4,11 +4,73 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.models.notification import Notification
-from app.services.notification_service import notify_record_created
+from app.models.push_delivery import PushDelivery
+from app.services.notification_service import (
+    create_account_notification,
+    notify_record_created,
+)
 from app.services.reminder_schedule import compute_reminder_schedule
 
 
 class NotificationServiceTests(unittest.TestCase):
+    def test_account_notification_targets_only_affected_user_and_queues_push(self):
+        admin = SimpleNamespace(id=1, full_name="Admin")
+        affected = SimpleNamespace(id=2, full_name="Jordan")
+        subscription = SimpleNamespace(id=9)
+        db = MagicMock()
+        db.get.return_value = SimpleNamespace(
+            record_created=True,
+            record_updated=True,
+            scheduled_reminders=True,
+            assignment_notifications=True,
+            browser_push=True,
+            in_app=True,
+        )
+        db.query.return_value.filter.return_value.all.return_value = [subscription]
+        def assign_notification_id():
+            notification_to_assign = next(
+                call.args[0]
+                for call in db.add.call_args_list
+                if isinstance(call.args[0], Notification)
+            )
+            notification_to_assign.id = 73
+        db.flush.side_effect = assign_notification_id
+
+        notification = create_account_notification(
+            db,
+            user=affected,
+            actor=admin,
+            title="Your OpsTrack role changed",
+            message="Your OpsTrack role is now Manager.",
+            notification_type="account_role_changed",
+        )
+
+        self.assertEqual(notification.user_id, affected.id)
+        self.assertTrue(notification.in_app_enabled)
+        queued_delivery = next(
+            call.args[0]
+            for call in db.add.call_args_list
+            if isinstance(call.args[0], PushDelivery)
+        )
+        self.assertEqual(queued_delivery.subscription_id, subscription.id)
+        self.assertEqual(queued_delivery.notification_id, 73)
+
+    def test_account_notification_skips_the_administrator_actor(self):
+        actor = SimpleNamespace(id=1, full_name="Admin")
+        db = MagicMock()
+
+        notification = create_account_notification(
+            db,
+            user=actor,
+            actor=actor,
+            title="Your OpsTrack role changed",
+            message="Your OpsTrack role is now Manager.",
+            notification_type="account_role_changed",
+        )
+
+        self.assertIsNone(notification)
+        db.add.assert_not_called()
+
     def test_record_creation_targets_creator_instead_of_broadcasting(self):
         creator = SimpleNamespace(id=1, full_name="Alex")
         record = SimpleNamespace(id=42, title="CSDD HO Meeting", assigned_to=None)
