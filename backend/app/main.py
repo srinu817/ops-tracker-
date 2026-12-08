@@ -2,7 +2,7 @@
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
-
+from app.core.admin_bootstrap import create_initial_admin
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI, Depends
@@ -116,3 +116,13 @@ def home():
 @app.get("/api/auth/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    apply_sqlite_compatibility_updates(engine)
+    run_database_migrations()
+
+    create_initial_admin()
+
+    yield
