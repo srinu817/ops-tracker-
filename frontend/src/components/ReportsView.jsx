@@ -12,7 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
-import { API_BASE_URL } from "../services/api";
+import { API_BASE_URL, handleUnauthorizedResponse } from "../services/api";
 import "../styles/reports.css";
 import { formatDate } from "../utils/dateFormat";
 import { localDateKey } from "../utils/todos";
@@ -235,6 +235,7 @@ export default function ReportsView() {
       `${API_BASE_URL}/api/reports/export/${format}?${params.toString()}`,
       { headers: token ? { Authorization: `Bearer ${token}` } : {} },
     );
+    handleUnauthorizedResponse(response);
     if (!response.ok) throw new Error(`Could not generate ${format.toUpperCase()} report.`);
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);

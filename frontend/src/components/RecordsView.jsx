@@ -74,6 +74,14 @@ const priorities = ["Critical", "High", "Medium", "Low"];
 const reminderOffsets = ["5", "10", "15", "30", "60"];
 const browserTimeZone = getBrowserTimeZone();
 
+function getFollowUpEmailDraft(record) {
+  const deadline = record.extendedDueDate || record.dueDate;
+  return {
+    subject: `Follow-up Required: [${record.id}] ${record.title}`,
+    body: `Hello ${record.contactPerson || "there"},\n\nThis is a follow-up regarding the operational item below.\n\nReference: ${record.id}\nSubject: ${record.title}\nCurrent status: ${record.status}\nPriority: ${record.priority}\n${deadline ? `Target date: ${formatDate(deadline)}\n` : ""}\nRequired action: ${record.nextAction || "Please share an update on the current status and next steps."}\n\nPlease reply to this email with the latest update at your earliest convenience.\n\nThank you,\n${record.createdBy || "OpsTrack Operations Team"}\nOpsTrack Operations Workspace`,
+  };
+}
+
 const emptyForm = {
   title: "",
   type: "Task",
@@ -117,6 +125,7 @@ export default function RecordsView({
     deleteRecord,
     getNextRecordId,
     addRecordUpdate,
+    addFollowUp,
     sendRecordEmail,
     selectedRecordId,
     closeRecord,
@@ -311,29 +320,58 @@ export default function RecordsView({
   };
 
   // SEND FOLLOW-UP EMAIL
-  const sendFollowUp = async (record, attachments = []) => {
+  const sendFollowUp = async ({
+    subject,
+    body,
+    dueDate,
+    department,
+    title: followUpTitle,
+    attachments = [],
+  }, record) => {
     if (!record.contactEmail) {
       throw new Error("Add a contact email to this record before sending a follow-up.");
     }
 
-    const subject = `Follow-up Required: [${record.id}] ${record.title}`;
-    const deadline = record.extendedDueDate || record.dueDate;
-    const body = `Hello ${record.contactPerson || "there"},\n\nThis is a follow-up regarding the operational item below.\n\nReference: ${record.id}\nSubject: ${record.title}\nCurrent status: ${record.status}\nPriority: ${record.priority}\n${deadline ? `Target date: ${formatDate(deadline)}\n` : ""}\nRequired action: ${record.nextAction || "Please share an update on the current status and next steps."}\n\nPlease reply to this email with the latest update at your earliest convenience.\n\nThank you,\n${record.createdBy || "OpsTrack Operations Team"}\nOpsTrack Operations Workspace`;
-
     await sendRecordEmail({
       recordId: record.id,
       to: record.contactEmail,
-      subject,
-      body,
+      subject: subject.trim(),
+      body: body.trim(),
       attachments,
     });
 
-    await addRecordUpdate(record.id, {
-      author: "Workspace User",
-      note: `Follow-up email sent to ${record.contactEmail}${attachments.length ? ` with ${attachments.length} attachment(s)` : ""}.`,
-      status: "Waiting",
-    });
-    window.alert("Follow-up email sent and logged.");
+    try {
+      await addFollowUp({
+        recordId: record.id,
+        title: followUpTitle.trim(),
+        dueDate,
+        department,
+        status: "Pending",
+        priority: record.priority || "Medium",
+        notes: `Waiting for a response from ${record.contactEmail}. Email subject: ${subject.trim()}`,
+      });
+    } catch (error) {
+      const followUpError = new Error(
+        `Email sent, but the follow-up could not be created: ${error.message}`,
+      );
+      followUpError.emailSent = true;
+      throw followUpError;
+    }
+
+    try {
+      await addRecordUpdate(record.id, {
+        author: "Workspace User",
+        note: `Follow-up email sent to ${record.contactEmail}${attachments.length ? ` with ${attachments.length} attachment(s)` : ""}. A pending follow-up was created for ${dueDate}.`,
+        status: record.status,
+      });
+    } catch (error) {
+      const activityError = new Error(
+        `Email sent and follow-up created, but the record timeline could not be updated: ${error.message}`,
+      );
+      activityError.emailSent = true;
+      throw activityError;
+    }
+    window.alert("Follow-up email sent and a pending follow-up was created.");
   };
 
   const selectedRecord = selectedRecordId
@@ -374,7 +412,8 @@ export default function RecordsView({
             status: activeRecord.status,
           })
         }
-        onEmail={(attachments) => sendFollowUp(activeRecord, attachments)}
+        emailDraft={getFollowUpEmailDraft(activeRecord)}
+        onEmail={(email) => sendFollowUp(email, activeRecord)}
       />
     );
   }

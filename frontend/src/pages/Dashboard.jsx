@@ -1083,6 +1083,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiRequest } from "../services/api";
+import { clearSession } from "../services/session";
 import {
   LayoutDashboard,
   CalendarDays,
@@ -1423,10 +1424,7 @@ function Dashboard() {
   function handleLogout() {
     if (!window.confirm("Log out of OpsTrack?")) return;
 
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("user");
-    localStorage.removeItem("opstrack_token");
-    localStorage.removeItem("opstrack_user");
+    clearSession();
 
     window.location.href = "/login";
   }

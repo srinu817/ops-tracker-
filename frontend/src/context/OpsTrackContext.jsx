@@ -7,7 +7,11 @@ import {
   useState,
 } from "react";
 
-import { apiRequest, API_BASE_URL } from "../services/api";
+import {
+  apiRequest,
+  API_BASE_URL,
+  handleUnauthorizedResponse,
+} from "../services/api";
 import {
   dateTimeInZoneToIso,
   getBrowserTimeZone,
@@ -534,6 +538,7 @@ export function OpsTrackProvider({ children }) {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: form,
       });
+      handleUnauthorizedResponse(result);
       const responseText = await result.text();
       let payload;
       try { payload = JSON.parse(responseText); } catch { payload = { detail: responseText }; }

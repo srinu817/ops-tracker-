@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, Mail, PlusCircle, Clock3, X, Paperclip, Trash2 } from "lucide-react";
 import { formatDate, formatDateTime } from "../utils/dateFormat";
+import { DEPARTMENTS } from "../constants/recordOptions";
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const ALLOWED_ATTACHMENT_TYPES = new Set([
@@ -22,6 +23,7 @@ function formatScheduledDate(value) {
 export default function RecordWorkspace({
   record,
   emails,
+  emailDraft,
   onBack,
   onEdit,
   onAddUpdate,
@@ -31,8 +33,26 @@ export default function RecordWorkspace({
   const [attachments, setAttachments] = useState([]);
   const [emailError, setEmailError] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [followUpTitle, setFollowUpTitle] = useState("");
+  const [followUpDueDate, setFollowUpDueDate] = useState("");
+  const [followUpDepartment, setFollowUpDepartment] = useState("");
   const linkedEmails = emails.filter((email) => email.recordId === record.id);
   const updates = record.updates || [];
+
+  function openEmailComposer() {
+    setEmailSubject(emailDraft.subject);
+    setEmailBody(emailDraft.body);
+    setFollowUpTitle(`Follow up: ${record.title}`.slice(0, 200));
+    setFollowUpDueDate("");
+    setFollowUpDepartment(
+      DEPARTMENTS.includes(record.department) ? record.department : "",
+    );
+    setAttachments([]);
+    setEmailError("");
+    setEmailComposerOpen(true);
+  }
 
   function addAttachments(event) {
     const selected = Array.from(event.target.files || []);
@@ -56,14 +76,38 @@ export default function RecordWorkspace({
 
   async function submitEmail(event) {
     event.preventDefault();
+    if (
+      !emailSubject.trim()
+      || !emailBody.trim()
+      || !followUpTitle.trim()
+      || !followUpDueDate
+      || !followUpDepartment
+    ) {
+      setEmailError("Complete the email and follow-up details before sending.");
+      return;
+    }
+
     setSendingEmail(true);
     setEmailError("");
     try {
-      await onEmail(attachments);
+      await onEmail({
+        subject: emailSubject,
+        body: emailBody,
+        title: followUpTitle,
+        dueDate: followUpDueDate,
+        department: followUpDepartment,
+        attachments,
+      });
       setEmailComposerOpen(false);
       setAttachments([]);
     } catch (error) {
-      setEmailError(error.message || "Email could not be sent.");
+      if (error.emailSent) {
+        setEmailComposerOpen(false);
+        setAttachments([]);
+        window.alert(error.message);
+      } else {
+        setEmailError(error.message || "Email could not be sent.");
+      }
     } finally {
       setSendingEmail(false);
     }
@@ -76,7 +120,7 @@ export default function RecordWorkspace({
           <ArrowLeft size={14} /> Back to Records
         </button>
         <div>
-          <button className="outline-action" onClick={() => setEmailComposerOpen(true)}>
+          <button className="outline-action" onClick={openEmailComposer}>
             <Mail size={14} /> Send Follow-up Email
           </button>
           <button className="primary-action" onClick={onAddUpdate}>
@@ -155,12 +199,71 @@ export default function RecordWorkspace({
                 </button>
               </div>
               <div className="records-form-group">
-                <label>To</label>
-                <input value={record.contactEmail || ""} readOnly />
+                <label htmlFor="record-email-to">To</label>
+                <input id="record-email-to" value={record.contactEmail || ""} readOnly />
               </div>
               <div className="records-form-group">
-                <label>Record</label>
-                <input value={`${record.id} — ${record.title}`} readOnly />
+                <label htmlFor="record-email-record">Record</label>
+                <input id="record-email-record" value={`${record.id} — ${record.title}`} readOnly />
+              </div>
+              <div className="records-form-group">
+                <label htmlFor="record-email-subject">Subject</label>
+                <input
+                  id="record-email-subject"
+                  value={emailSubject}
+                  onChange={(event) => setEmailSubject(event.target.value)}
+                  maxLength="200"
+                  required
+                />
+              </div>
+              <div className="records-form-group">
+                <label htmlFor="record-email-body">Message</label>
+                <textarea
+                  id="record-email-body"
+                  value={emailBody}
+                  onChange={(event) => setEmailBody(event.target.value)}
+                  rows="9"
+                  maxLength="10000"
+                  required
+                />
+              </div>
+              <p>
+                This email will be saved in the record’s email log and create a
+                pending follow-up.
+              </p>
+              <div className="records-form-group">
+                <label htmlFor="record-followup-title">Follow-up title</label>
+                <input
+                  id="record-followup-title"
+                  value={followUpTitle}
+                  onChange={(event) => setFollowUpTitle(event.target.value)}
+                  maxLength="200"
+                  required
+                />
+              </div>
+              <div className="records-form-group">
+                <label htmlFor="record-followup-date">Follow-up due date</label>
+                <input
+                  id="record-followup-date"
+                  type="date"
+                  value={followUpDueDate}
+                  onChange={(event) => setFollowUpDueDate(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="records-form-group">
+                <label htmlFor="record-followup-department">Department</label>
+                <select
+                  id="record-followup-department"
+                  value={followUpDepartment}
+                  onChange={(event) => setFollowUpDepartment(event.target.value)}
+                  required
+                >
+                  <option value="">Select department</option>
+                  {DEPARTMENTS.map((department) => (
+                    <option key={department} value={department}>{department}</option>
+                  ))}
+                </select>
               </div>
               <div className="records-form-group">
                 <label htmlFor="record-email-attachments">Attachments (up to 5 MB total)</label>
@@ -192,7 +295,7 @@ export default function RecordWorkspace({
               {!record.contactEmail && <p className="settings-error" role="alert">Add a contact with an email address to this record before sending.</p>}
               {emailError && <p className="settings-error" role="alert">{emailError}</p>}
               <div className="records-modal-actions">
-                <button type="button" className="records-cancel-button" onClick={() => { setEmailComposerOpen(false); setAttachments([]); }}>
+                <button type="button" className="records-cancel-button" onClick={() => { setEmailComposerOpen(false); setAttachments([]); setEmailError(""); }}>
                   Cancel
                 </button>
                 <button type="submit" className="records-submit-button" disabled={sendingEmail || !record.contactEmail}>
@@ -243,7 +346,7 @@ export default function RecordWorkspace({
         <article className="record-email-card">
           <header>
             EMAIL LOG ({linkedEmails.length}){" "}
-            <button onClick={() => setEmailComposerOpen(true)}>+ New Email</button>
+            <button onClick={openEmailComposer}>+ New Email</button>
           </header>
           <div>
             {linkedEmails.length ? (

@@ -1,4 +1,6 @@
 
+import { expireSession } from "./session";
+
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
   "http://127.0.0.1:8000"
@@ -29,6 +31,12 @@ function getErrorMessage(detail, status) {
   return `API request failed (${status})`;
 }
 
+export function handleUnauthorizedResponse(response) {
+  if (response.status === 401) {
+    expireSession();
+  }
+}
+
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem("access_token");
 
@@ -53,6 +61,7 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    handleUnauthorizedResponse(response);
     throw new Error(getErrorMessage(data?.detail, response.status));
   }
 

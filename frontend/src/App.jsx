@@ -3,9 +3,10 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Recovery from "./pages/Recovery";
 import { OpsTrackProvider } from "./context/OpsTrackContext";
+import { hasValidSession } from "./services/session";
 
 function ProtectedRoute({ children }) {
-  return localStorage.getItem("access_token") ? (
+  return hasValidSession() ? (
     <OpsTrackProvider>{children}</OpsTrackProvider>
   ) : (
     <Navigate to="/login" replace />

@@ -1,5 +1,6 @@
 
 import { API_BASE_URL } from "./api";
+import { clearSession, startSessionExpiry } from "./session";
 
 async function handleAuthRequest(endpoint, userData, errorMessage) {
   const response = await fetch(`${API_BASE_URL}/api/auth/${endpoint}`, {
@@ -35,6 +36,7 @@ export async function loginUser(userData) {
 
   localStorage.setItem("opstrack_user", JSON.stringify(data.user));
   localStorage.setItem("user", JSON.stringify(data.user));
+  startSessionExpiry(data.access_token);
 
   return data;
 }
@@ -56,8 +58,5 @@ export function updatePasswordWithResetToken(token, password) {
 }
 
 export function logoutUser() {
-  localStorage.removeItem("access_token");
-  localStorage.removeItem("opstrack_token");
-  localStorage.removeItem("opstrack_user");
-  localStorage.removeItem("user");
+  clearSession();
 }
