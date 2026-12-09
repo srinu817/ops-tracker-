@@ -110,7 +110,7 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -121,7 +121,7 @@ from app.models.notification_preference import NotificationPreference
 from app.models.push_delivery import PushDelivery
 from app.models.push_subscription import PushSubscription
 from app.models.user import User
-from app.schemas.notification import NotificationResponse
+from app.schemas.notification import NotificationBulkDelete, NotificationResponse
 from app.schemas.notification_preferences import (
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
@@ -494,6 +494,67 @@ def get_unread_count(
     )
 
     return {"unread_count": count}
+
+
+@router.delete("/bulk")
+def delete_selected_notifications(
+    payload: NotificationBulkDelete,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    notification_ids = set(payload.notification_ids)
+    owned_notifications = db.query(Notification).filter(
+        Notification.user_id == current_user.id,
+        Notification.id.in_(notification_ids),
+    )
+    if owned_notifications.count() != len(notification_ids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or more notifications were not found.",
+        )
+
+    deleted_count = owned_notifications.delete(synchronize_session=False)
+    db.commit()
+    return {"deleted_count": deleted_count}
+
+
+@router.delete("/all")
+def delete_all_notifications(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    deleted_count = (
+        db.query(Notification)
+        .filter(Notification.user_id == current_user.id)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"deleted_count": deleted_count}
+
+
+@router.delete("/{notification_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_notification(
+    notification_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    notification = (
+        db.query(Notification)
+        .filter(
+            Notification.id == notification_id,
+            Notification.user_id == current_user.id,
+        )
+        .first()
+    )
+    if notification is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+
+    db.delete(notification)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # Mark one notification as read

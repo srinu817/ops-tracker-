@@ -14,8 +14,11 @@ import {
 import { useOpsTrack } from "../context/OpsTrackContext";
 import { API_BASE_URL } from "../services/api";
 import "../styles/reports.css";
+import { formatDate } from "../utils/dateFormat";
+import { localDateKey } from "../utils/todos";
+import DdMmDateInput from "./DdMmDateInput";
 
-const today = new Date().toISOString().split("T")[0];
+const today = localDateKey(new Date());
 
 function getDateValue(item) {
   return (item.createdAt || item.emailDate || item.dueDate || "").slice(0, 10);
@@ -213,7 +216,7 @@ export default function ReportsView() {
         item.status,
         item.priority,
         item.assignedTo,
-        item.dueDate,
+        formatDate(item.dueDate),
         item.createdAt,
         item.description,
       ]),
@@ -252,7 +255,7 @@ export default function ReportsView() {
         item.recordId,
         item.status,
         item.priority,
-        item.dueDate,
+        formatDate(item.dueDate),
         item.notes,
       ]),
     ];
@@ -300,19 +303,17 @@ export default function ReportsView() {
       <div className="report-filter-panel">
         <div className="report-filter-field">
           <label>From Date</label>
-          <input
-            type="date"
+          <DdMmDateInput
             value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
+            onChange={(event) => setFromDate(event.target.value)}
           />
         </div>
 
         <div className="report-filter-field">
           <label>To Date</label>
-          <input
-            type="date"
+          <DdMmDateInput
             value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
+            onChange={(event) => setToDate(event.target.value)}
           />
         </div>
 
@@ -577,7 +578,7 @@ export default function ReportsView() {
                     </td>
                     <td>{item.priority || "—"}</td>
                     <td>{item.assignedTo || "—"}</td>
-                    <td>{item.dueDate || "—"}</td>
+                    <td>{item.dueDate ? formatDate(item.dueDate) : "—"}</td>
                   </tr>
                 ))
               )}

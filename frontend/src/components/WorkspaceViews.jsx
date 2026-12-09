@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Mail, Plus, Search, Trash2 } from "lucide-react";
 import { apiRequest } from "../services/api";
+import { formatDateTime } from "../utils/dateFormat";
 
 export function ContactsView() {
   const [query, setQuery] = useState("");
@@ -47,23 +48,31 @@ export function ContactsView() {
 
 export function NotificationsView({ onOpenRecord }) {
   const [notifications, setNotifications] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState("");
+  const loadRequestId = useRef(0);
 
   useEffect(() => {
     let mounted = true;
 
     async function loadNotifications() {
+      const requestId = ++loadRequestId.current;
       try {
         const items = await apiRequest("/notifications/");
-        if (mounted) {
-          setNotifications(items);
+        if (mounted && requestId === loadRequestId.current) {
+          const currentItems = Array.isArray(items) ? items : [];
+          setNotifications(currentItems);
+          setSelectedIds((selected) => new Set(
+            [...selected].filter((id) => currentItems.some((item) => item.id === id))
+          ));
           setActionError("");
         }
       } catch (error) {
-        if (mounted) setActionError(error.message);
+        if (mounted && requestId === loadRequestId.current) setActionError(error.message);
       } finally {
-        if (mounted) setLoading(false);
+        if (mounted && requestId === loadRequestId.current) setLoading(false);
       }
     }
 
@@ -76,10 +85,75 @@ export function NotificationsView({ onOpenRecord }) {
 
     return () => {
       mounted = false;
+      loadRequestId.current += 1;
       navigator.serviceWorker?.removeEventListener("message", handlePushMessage);
       window.clearInterval(interval);
     };
   }, []);
+
+  const changeSelection = (notificationId, selected) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (selected) next.add(notificationId);
+      else next.delete(notificationId);
+      return next;
+    });
+  };
+
+  const selectAll = () => setSelectedIds(new Set(notifications.map((item) => item.id)));
+  const deselectAll = () => setSelectedIds(new Set());
+
+  const finishDelete = (deletedIds) => {
+    loadRequestId.current += 1;
+    setNotifications((items) => items.filter((item) => !deletedIds.has(item.id)));
+    setSelectedIds((items) => new Set([...items].filter((id) => !deletedIds.has(id))));
+    window.dispatchEvent(new Event("opstrack-notifications-updated"));
+  };
+
+  const deleteNotification = async (notice) => {
+    setActionError("");
+    setDeleting(true);
+    try {
+      await apiRequest(`/notifications/${notice.id}`, { method: "DELETE" });
+      finishDelete(new Set([notice.id]));
+    } catch (error) {
+      setActionError(error.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const deleteSelected = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    setActionError("");
+    setDeleting(true);
+    try {
+      await apiRequest("/notifications/bulk", {
+        method: "DELETE",
+        body: JSON.stringify({ notification_ids: ids }),
+      });
+      finishDelete(new Set(ids));
+    } catch (error) {
+      setActionError(error.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const deleteAll = async () => {
+    if (!notifications.length || !window.confirm("Delete all notifications? This cannot be undone.")) return;
+    setActionError("");
+    setDeleting(true);
+    try {
+      await apiRequest("/notifications/all", { method: "DELETE" });
+      finishDelete(new Set(notifications.map((item) => item.id)));
+    } catch (error) {
+      setActionError(error.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const markRead = async (notification) => {
     if (notification.is_read) return;
@@ -112,9 +186,8 @@ export function NotificationsView({ onOpenRecord }) {
       await markRead(notice);
     } catch {
       // The record is still useful to open even if marking it read failed.
-    } finally {
-      if (notice.record_id) onOpenRecord?.(notice.record_id);
     }
+    if (notice.record_id) onOpenRecord?.(notice.record_id);
   };
 
   return (
@@ -125,12 +198,39 @@ export function NotificationsView({ onOpenRecord }) {
           <h2>Notifications</h2>
           <p>Record changes and scheduled reminders.</p>
         </div>
-        {notifications.some((item) => !item.is_read) && (
-          <button className="workspace-primary" onClick={markAllRead}>
-            Mark all read
-          </button>
-        )}
+        <div className="notification-toolbar">
+          {notifications.length > 0 && (
+            <>
+              <button type="button" className="workspace-secondary" onClick={selectAll} disabled={deleting}>
+                Select All
+              </button>
+              <button type="button" className="workspace-secondary" onClick={deselectAll} disabled={deleting}>
+                Deselect All
+              </button>
+            </>
+          )}
+          {notifications.some((item) => !item.is_read) && (
+            <button type="button" className="workspace-primary" onClick={markAllRead} disabled={deleting}>
+              Mark all read
+            </button>
+          )}
+          {notifications.length > 0 && (
+            <>
+              <button type="button" className="notification-delete-selected" onClick={deleteSelected} disabled={!selectedIds.size || deleting}>
+                <Trash2 size={15} /> Delete Selected
+              </button>
+              <button type="button" className="notification-delete-all" onClick={deleteAll} disabled={deleting}>
+                Delete All
+              </button>
+            </>
+          )}
+        </div>
       </header>
+      {notifications.length > 0 && (
+        <p className="notification-selection-count" role="status">
+          {selectedIds.size} selected
+        </p>
+      )}
       {actionError && (
         <p className="settings-error" role="alert">
           {actionError}
@@ -146,30 +246,40 @@ export function NotificationsView({ onOpenRecord }) {
             <article
               className={`notice ${!notice.is_read ? "notice-urgent" : ""}`}
               key={notice.id}
-              onClick={() => openNotification(notice)}
-              onKeyDown={(event) => {
-                if (
-                  notice.record_id &&
-                  (event.key === "Enter" || event.key === " ")
-                ) {
-                  event.preventDefault();
-                  openNotification(notice);
-                }
-              }}
-              role={notice.record_id ? "button" : undefined}
-              tabIndex={notice.record_id ? 0 : undefined}
             >
+              <input
+                type="checkbox"
+                aria-label={`Select notification: ${notice.title}`}
+                checked={selectedIds.has(notice.id)}
+                disabled={deleting}
+                onChange={(event) => changeSelection(notice.id, event.target.checked)}
+              />
               <Bell size={19} />
-              <div>
-                <h3>{notice.title}</h3>
+              <div className="notice-content">
+                <button
+                  type="button"
+                  className="notice-open"
+                  onClick={() => openNotification(notice)}
+                >
+                  {notice.title}
+                </button>
                 <p>{notice.message}</p>
                 <small>
                   {notice.created_at
-                    ? new Date(notice.created_at).toLocaleString()
+                    ? formatDateTime(notice.created_at)
                     : ""}
                 </small>
               </div>
               <span>{notice.is_read ? "Read" : "New"}</span>
+              <button
+                type="button"
+                className="notification-delete-one"
+                aria-label={`Delete notification: ${notice.title}`}
+                disabled={deleting}
+                onClick={() => deleteNotification(notice)}
+              >
+                <Trash2 size={16} />
+              </button>
             </article>
           ))
         ) : (

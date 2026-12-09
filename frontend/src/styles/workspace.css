@@ -28,3 +28,25 @@
 .contact-card-body { min-width: 0; flex: 1; }
 .contact-delete { width: 29px; height: 29px; display: grid; place-items: center; border: 1px solid #fecaca; border-radius: 6px; background: #fff; color: #dc2626; cursor: pointer; }
 .contact-delete:hover { background: #fef2f2; }
+
+.workspace-secondary { display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 13px; background: #fff; color: #334155; font: inherit; font-weight: 650; cursor: pointer; }
+.workspace-secondary:disabled,.notification-delete-selected:disabled,.notification-delete-all:disabled,.notification-delete-one:disabled { opacity: .55; cursor: not-allowed; }
+.notification-toolbar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
+.notification-selection-count { margin: -12px 0 0; color: #64748b; font-size: 12px; text-align: right; }
+.notice-content { min-width: 0; flex: 1; }
+.notice-open { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; color: #1f2937; font: inherit; font-size: 15px; font-weight: 750; text-align: left; cursor: pointer; }
+.notice-open:hover { color: #3157c8; text-decoration: underline; }
+.notice-content p { margin: 3px 0 0; }
+.notice-content small { display: block; margin-top: 6px; color: #64748b; }
+.notice > input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 auto; accent-color: #3157c8; }
+.notification-delete-one,.notification-delete-selected,.notification-delete-all { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #fecaca; border-radius: 7px; padding: 7px 9px; background: #fff; color: #b91c1c; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.notification-delete-one { width: 34px; height: 34px; flex: 0 0 auto; padding: 0; }
+.notification-delete-one:hover,.notification-delete-selected:hover,.notification-delete-all:hover { background: #fef2f2; }
+.notification-delete-all { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+.notification-delete-all:hover { background: #991b1b; color: #fff; }
+@media (max-width: 600px) {
+  .notification-toolbar { justify-content: flex-start; }
+  .notice { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+  .notice-content { flex-basis: calc(100% - 90px); }
+  .notice > span { margin-left: auto; }
+}

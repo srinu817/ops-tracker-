@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, Mail, PlusCircle, Clock3, X, Paperclip, Trash2 } from "lucide-react";
-import { formatDateDDMMYYYY } from "../utils/dateFormat";
+import { formatDate, formatDateTime } from "../utils/dateFormat";
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const ALLOWED_ATTACHMENT_TYPES = new Set([
@@ -15,8 +15,8 @@ const ALLOWED_ATTACHMENT_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 
-function formatDate(value) {
-  return value ? formatDateDDMMYYYY(value) : "Not scheduled";
+function formatScheduledDate(value) {
+  return value ? formatDate(value) : "Not scheduled";
 }
 
 export default function RecordWorkspace({
@@ -123,14 +123,14 @@ export default function RecordWorkspace({
           <div>
             <span>Next Scheduled Follow-up</span>
             <strong className="followup-date">
-              <Clock3 size={12} /> {formatDate(record.dueDate)}
+              <Clock3 size={12} /> {formatScheduledDate(record.dueDate)}
             </strong>
           </div>
           <div>
             <span>Last Activity</span>
             <strong>
               {record.updatedAt
-                ? formatDateDDMMYYYY(record.updatedAt)
+                ? formatDateTime(record.updatedAt)
                 : "—"}
             </strong>
           </div>
@@ -225,7 +225,7 @@ export default function RecordWorkspace({
                       <strong>{update.author || "Workspace User"}</strong>
                       <time>
                         {update.createdAt
-                          ? new Date(update.createdAt).toLocaleString()
+                          ? formatDateTime(update.createdAt)
                           : "Just now"}
                       </time>
                     </div>
@@ -252,7 +252,7 @@ export default function RecordWorkspace({
                   <div>
                     <span>To: {email.recipient}</span>
                     <time>
-                      {email.emailDate || email.createdAt?.slice(0, 10)}
+                      {formatDate(email.emailDate || email.createdAt)}
                     </time>
                   </div>
                   <strong>{email.subject}</strong>

@@ -11,6 +11,9 @@ import {
 import { useOpsTrack } from "../context/OpsTrackContext";
 import { DEPARTMENTS } from "../constants/recordOptions";
 import "../styles/followups.css";
+import { formatDate } from "../utils/dateFormat";
+import { localDateKey } from "../utils/todos";
+import DdMmDateInput from "./DdMmDateInput";
 
 const emptyForm = {
   recordId: "",
@@ -111,7 +114,7 @@ export default function FollowUpsView() {
   const isOverdue = (item) => {
     return (
       item.dueDate &&
-      item.dueDate < new Date().toISOString().split("T")[0] &&
+      item.dueDate < localDateKey(new Date()) &&
       item.status !== "Completed" &&
       item.status !== "Cancelled"
     );
@@ -206,7 +209,7 @@ export default function FollowUpsView() {
 
                 <td>
                   <span className={isOverdue(item) ? "followup-overdue" : ""}>
-                    {item.dueDate || "—"}
+                    {item.dueDate ? formatDate(item.dueDate) : "—"}
                     {isOverdue(item) && (
                       <span className="followup-overdue-label"> Overdue</span>
                     )}
@@ -318,11 +321,10 @@ export default function FollowUpsView() {
               <div className="followups-form-row">
                 <div className="followups-form-group">
                   <label>Due Date</label>
-                  <input
-                    type="date"
+                  <DdMmDateInput
                     value={form.dueDate}
-                    onChange={(e) =>
-                      setForm({ ...form, dueDate: e.target.value })
+                    onChange={(event) =>
+                      setForm({ ...form, dueDate: event.target.value })
                     }
                   />
                 </div>

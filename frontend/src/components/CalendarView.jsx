@@ -16,6 +16,8 @@ import {
   RECORD_STATUS_OPTIONS,
 } from "../constants/recordOptions";
 import { getBrowserTimeZone } from "../utils/timeZone";
+import { formatDate } from "../utils/dateFormat";
+import DdMmDateInput from "./DdMmDateInput";
 
 const views = ["Month", "Week", "Day", "Agenda"];
 const types = ["Issue", "Task"];
@@ -136,30 +138,9 @@ function CalendarView({ onOpenRecord }) {
 
       const end = new Date(start);
       end.setDate(end.getDate() + 6);
-
-      const sameMonth = start.getMonth() === end.getMonth();
-
-      if (sameMonth) {
-        return `${start.toLocaleDateString("en-US", {
-          month: "long",
-        })} ${start.getDate()} - ${end.getDate()}, ${end.getFullYear()}`;
-      }
-
-      return `${start.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      })} - ${end.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })}`;
+      return `${formatDate(start)} - ${formatDate(end)}`;
     }
-
-    return currentDate.toLocaleDateString("en-US", {
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-    });
+    return formatDate(currentDate);
   }
 
   function getMonthDays() {
@@ -294,12 +275,7 @@ function CalendarView({ onOpenRecord }) {
                       })}
                     </strong>
 
-                    <span>
-                      {date.toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                      })}
-                    </span>
+                    <span>{formatDate(date)}</span>
                   </div>
 
                   {isToday && (
@@ -631,12 +607,7 @@ function CalendarView({ onOpenRecord }) {
     return (
       <div className={`day-calendar ${getWeekendClass(currentDate)}`}>
         <div className="day-heading">
-          {currentDate.toLocaleDateString("en-US", {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
-            year: "numeric",
-          })}
+          {formatDate(currentDate)}
         </div>
 
         {dayRecords.length ? (
@@ -674,28 +645,12 @@ function CalendarView({ onOpenRecord }) {
             return (
               <div className="agenda-item" key={record.id}>
                 <div className="agenda-date">
-                  {start
-                    ? new Date(`${start}T00:00:00`).toLocaleDateString(
-                        "en-US",
-                        {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        }
-                      )
-                    : "Not scheduled"}
+                  {start ? formatDate(start) : "Not scheduled"}
 
                   {end && end !== start && (
                     <>
                       {" – "}
-                      {new Date(`${end}T00:00:00`).toLocaleDateString(
-                        "en-US",
-                        {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        }
-                      )}
+                      {formatDate(end)}
                     </>
                   )}
                 </div>
@@ -942,8 +897,7 @@ function CalendarView({ onOpenRecord }) {
                 <div className="calendar-form-group">
                   <label>Start Date *</label>
 
-                  <input
-                    type="date"
+                  <DdMmDateInput
                     name="startDate"
                     value={formData.startDate}
                     max={formData.dueDate}
@@ -955,8 +909,7 @@ function CalendarView({ onOpenRecord }) {
                 <div className="calendar-form-group">
                   <label>Due Date *</label>
 
-                  <input
-                    type="date"
+                  <DdMmDateInput
                     name="dueDate"
                     value={formData.dueDate}
                     min={formData.startDate}
@@ -1122,12 +1075,13 @@ function CalendarView({ onOpenRecord }) {
                   <span>Start Date</span>
 
                   <strong>
-                    {selectedRecord.startDate ||
-                      selectedRecord.start_date ||
-                      selectedRecord.dueDate ||
-                      selectedRecord.due_date ||
-                      selectedRecord.date ||
-                      "Not set"}
+                    {formatDate(
+                      selectedRecord.startDate ||
+                        selectedRecord.start_date ||
+                        selectedRecord.dueDate ||
+                        selectedRecord.due_date ||
+                        selectedRecord.date
+                    ) || "Not set"}
                   </strong>
                 </p>
 
@@ -1135,10 +1089,11 @@ function CalendarView({ onOpenRecord }) {
                   <span>Due Date</span>
 
                   <strong>
-                    {selectedRecord.dueDate ||
-                      selectedRecord.due_date ||
-                      selectedRecord.date ||
-                      "Not scheduled"}
+                    {formatDate(
+                      selectedRecord.dueDate ||
+                        selectedRecord.due_date ||
+                        selectedRecord.date
+                    ) || "Not scheduled"}
                   </strong>
                 </p>
 

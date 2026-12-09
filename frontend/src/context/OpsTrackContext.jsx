@@ -235,6 +235,11 @@ function fetchWorkspaceData(token) {
 export function OpsTrackProvider({ children }) {
   const [data, setData] = useState(loadData);
   const [selectedRecordId, setSelectedRecordId] = useState(null);
+  const [recordsLoading, setRecordsLoading] = useState(() =>
+    Boolean(localStorage.getItem("access_token"))
+  );
+  const [recordsError, setRecordsError] = useState("");
+  const [recordsReloadKey, setRecordsReloadKey] = useState(0);
 
   // Fetch all persisted operational data when the authenticated provider loads.
   useEffect(() => {
@@ -248,6 +253,8 @@ export function OpsTrackProvider({ children }) {
     }
 
     async function fetchData() {
+      setRecordsLoading(true);
+      setRecordsError("");
       try {
         const [recordsResult, followUpsResult, emailsResult] = await fetchWorkspaceData(token);
 
@@ -274,6 +281,11 @@ export function OpsTrackProvider({ children }) {
         }
       } catch (error) {
         console.error("Failed to fetch records from backend:", error);
+        if (isMounted) {
+          setRecordsError(error.message || "Records could not be loaded.");
+        }
+      } finally {
+        if (isMounted) setRecordsLoading(false);
       }
     }
 
@@ -282,7 +294,7 @@ export function OpsTrackProvider({ children }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [recordsReloadKey]);
 
   // Persist only frontend-owned data.
   // Backend records are fetched again from the API.
@@ -555,8 +567,16 @@ export function OpsTrackProvider({ children }) {
     }));
   };
 
+  const reloadRecords = () => {
+    setRecordsError("");
+    setRecordsReloadKey((key) => key + 1);
+  };
+
   const value = {
     records: data.records,
+    recordsLoading,
+    recordsError,
+    reloadRecords,
     followUps: data.followUps,
     emails: data.emails,
     settings: data.settings,

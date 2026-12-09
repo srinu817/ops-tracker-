@@ -1110,6 +1110,7 @@ import CalendarView from "../components/CalendarView";
 import "../styles/calendar.css";
 import RecordsView from "../components/RecordsView";
 import "../styles/records.css";
+import TodosView from "../components/TodosView";
 import FollowUpsView from "../components/FollowUpsView";
 import "../styles/followups.css";
 import EmailsView from "../components/EmailsView";
@@ -1121,11 +1122,13 @@ import { AdminUsersView, NotificationsView, ProfileView } from "../components/Wo
 import ContactsView from "../components/ContactsView";
 import "../styles/workspace.css";
 import { useOpsTrack } from "../context/OpsTrackContext";
+import { formatDate } from "../utils/dateFormat";
 
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard },
   { label: "Calendar", icon: CalendarDays },
   { label: "Records", icon: ClipboardList },
+  { label: "Todos", icon: CheckCircle2 },
   { label: "Issues", icon: AlertCircle },
   { label: "Follow-ups", icon: Clock },
   { label: "Contacts", icon: Users },
@@ -1168,11 +1171,7 @@ function formatActivityTime(value) {
     return relativeTime.format(Math.round(seconds / 86400), "day");
   }
 
-  return timestamp.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatDate(timestamp);
 }
 
 function Dashboard() {
@@ -1261,12 +1260,7 @@ function Dashboard() {
   const displayName = user.full_name || "User";
   const avatarLetter = displayName.charAt(0).toUpperCase();
   const today = getLocalDate();
-  const currentDate = new Intl.DateTimeFormat(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date());
+  const currentDate = formatDate(new Date());
 
   const openRecords = records.filter(
     (item) => !["Completed", "Closed", "Cancelled"].includes(item.status)
@@ -1864,7 +1858,7 @@ function Dashboard() {
                           <div className="dashboard-list-info">
                             <strong>{item.title}</strong>
                             <span>
-                              {item.itemType} · Due {item.dueDate}
+                              {item.itemType} · Due {item.dueDate ? formatDate(item.dueDate) : "—"}
                             </span>
                           </div>
                         </div>
@@ -1951,6 +1945,15 @@ function Dashboard() {
             <RecordsView
               searchValue={searchValue}
               onSearchChange={setSearchValue}
+            />
+          )}
+
+          {activeView === "Todos" && (
+            <TodosView
+              onOpenRecord={(id) => {
+                openRecord(id);
+                navigateTo("Records");
+              }}
             />
           )}
 

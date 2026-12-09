@@ -1,8 +1,8 @@
 
 from datetime import datetime
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class NotificationBase(BaseModel):
@@ -29,3 +29,7 @@ class NotificationResponse(NotificationBase):
 
 class NotificationReadUpdate(BaseModel):
     is_read: bool = True
+
+
+class NotificationBulkDelete(BaseModel):
+    notification_ids: list[Annotated[int, Field(gt=0)]] = Field(min_length=1)

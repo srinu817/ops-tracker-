@@ -23,6 +23,8 @@ import {
   getBrowserTimeZone,
 } from "../utils/timeZone";
 import { apiRequest } from "../services/api";
+import { formatDate, formatDateTime } from "../utils/dateFormat";
+import DdMmDateInput from "./DdMmDateInput";
 
 const types = ["Issue", "Task"];
 
@@ -316,7 +318,7 @@ export default function RecordsView({
 
     const subject = `Follow-up Required: [${record.id}] ${record.title}`;
     const deadline = record.extendedDueDate || record.dueDate;
-    const body = `Hello ${record.contactPerson || "there"},\n\nThis is a follow-up regarding the operational item below.\n\nReference: ${record.id}\nSubject: ${record.title}\nCurrent status: ${record.status}\nPriority: ${record.priority}\n${deadline ? `Target date: ${deadline}\n` : ""}\nRequired action: ${record.nextAction || "Please share an update on the current status and next steps."}\n\nPlease reply to this email with the latest update at your earliest convenience.\n\nThank you,\n${record.createdBy || "OpsTrack Operations Team"}\nOpsTrack Operations Workspace`;
+    const body = `Hello ${record.contactPerson || "there"},\n\nThis is a follow-up regarding the operational item below.\n\nReference: ${record.id}\nSubject: ${record.title}\nCurrent status: ${record.status}\nPriority: ${record.priority}\n${deadline ? `Target date: ${formatDate(deadline)}\n` : ""}\nRequired action: ${record.nextAction || "Please share an update on the current status and next steps."}\n\nPlease reply to this email with the latest update at your earliest convenience.\n\nThank you,\n${record.createdBy || "OpsTrack Operations Team"}\nOpsTrack Operations Workspace`;
 
     await sendRecordEmail({
       recordId: record.id,
@@ -334,9 +336,20 @@ export default function RecordsView({
     window.alert("Follow-up email sent and logged.");
   };
 
+  const selectedRecord = selectedRecordId
+    ? records.find(
+        (record) =>
+          record.id === selectedRecordId ||
+          String(record.backendId) === String(selectedRecordId)
+      )
+    : null;
   const workspaceRecord = selectedRecordId
-    ? records.find((record) => record.id === selectedRecordId)
+    ? selectedRecord
     : viewRecord;
+  const detailRecord =
+    selectedRecord && !types.includes(selectedRecord.type)
+      ? selectedRecord
+      : viewRecord;
 
   if (workspaceRecord && types.includes(workspaceRecord.type)) {
     const activeRecord = workspaceRecord;
@@ -512,8 +525,8 @@ export default function RecordsView({
                 </td>
 
                 <td>{record.assignedTo || "—"}</td>
-                <td>{record.startDate || "—"}</td>
-                <td>{record.dueDate || "—"}</td>
+                <td>{record.startDate ? formatDate(record.startDate) : "—"}</td>
+                <td>{record.dueDate ? formatDate(record.dueDate) : "—"}</td>
                 <td>{record.createdBy || "Unknown"}</td>
                 <td>{record.updatedBy || "—"}</td>
 
@@ -749,34 +762,33 @@ export default function RecordsView({
               <div className="records-form-row">
                 <div className="records-form-group">
                   <label>Start Date</label>
-                  <input
-                    type="date"
+                  <DdMmDateInput
                     value={form.startDate}
-                    onChange={(e) =>
-                      setForm({ ...form, startDate: e.target.value })
+                    onChange={(event) =>
+                      setForm({ ...form, startDate: event.target.value })
                     }
                   />
                 </div>
 
                 <div className="records-form-group">
                   <label>Scheduled Record Date</label>
-                  <input
-                    type="date"
+                  <DdMmDateInput
                     required={["offset", "custom"].includes(form.reminderMode)}
                     value={form.dueDate}
-                    onChange={(e) =>
-                      setForm({ ...form, dueDate: e.target.value })
+                    onChange={(event) =>
+                      setForm({ ...form, dueDate: event.target.value })
                     }
                   />
                 </div>
 
                 <div className="records-form-group">
                   <label>Extended Due Date</label>
-                  <input
-                    type="date"
-                    min={form.dueDate || undefined}
+                  <DdMmDateInput
+                    min={form.dueDate || ""}
                     value={form.extendedDueDate}
-                    onChange={(e) => setForm({ ...form, extendedDueDate: e.target.value })}
+                    onChange={(event) =>
+                      setForm({ ...form, extendedDueDate: event.target.value })
+                    }
                   />
                 </div>
               </div>
@@ -1035,14 +1047,17 @@ export default function RecordsView({
         </div>
       )}
 
-      {viewRecord && !modalOpen && (
+      {detailRecord && !modalOpen && (
         <div className="records-modal-overlay">
           <div className="records-modal records-view-modal">
             <div className="records-modal-header">
               <h3>Record Details</h3>
               <button
                 className="records-close-button"
-                onClick={() => setViewRecord(null)}
+                onClick={() => {
+                  closeRecord();
+                  setViewRecord(null);
+                }}
               >
                 <X size={20} />
               </button>
@@ -1051,117 +1066,122 @@ export default function RecordsView({
             <div className="records-detail-list">
               <div>
                 <label>Record ID</label>
-                <p>{viewRecord.id}</p>
+                <p>{detailRecord.id}</p>
               </div>
 
               <div>
                 <label>Title</label>
-                <p>{viewRecord.title}</p>
+                <p>{detailRecord.title}</p>
               </div>
 
               <div>
                 <label>Type</label>
-                <p>{viewRecord.type}</p>
+                <p>{detailRecord.type}</p>
               </div>
 
               <div>
                 <label>Sub Type</label>
-                <p>{viewRecord.subType || "—"}</p>
+                <p>{detailRecord.subType || "—"}</p>
               </div>
 
-              {viewRecord.type === "Issue" && (
+              {detailRecord.type === "Issue" && (
                 <div>
                   <label>Department</label>
-                  <p>{viewRecord.department || "—"}</p>
+                  <p>{detailRecord.department || "—"}</p>
                 </div>
               )}
 
               <div>
                 <label>State / Union Territory</label>
-                <p>{viewRecord.state || "—"}</p>
+                <p>{detailRecord.state || "—"}</p>
               </div>
 
               <div>
                 <label>Status</label>
-                <p>{viewRecord.status}</p>
+                <p>{detailRecord.status}</p>
               </div>
 
               <div>
                 <label>Priority</label>
-                <p>{viewRecord.priority}</p>
+                <p>{detailRecord.priority}</p>
               </div>
 
               <div>
                 <label>Assigned To</label>
-                <p>{viewRecord.assignedTo || "—"}</p>
+                <p>{detailRecord.assignedTo || "—"}</p>
               </div>
 
               <div>
                 <label>Start Date</label>
-                <p>{viewRecord.startDate || "—"}</p>
+                <p>{detailRecord.startDate ? formatDate(detailRecord.startDate) : "—"}</p>
               </div>
 
               <div>
                 <label>Due Date</label>
-                <p>{viewRecord.dueDate || "—"}</p>
+                <p>{detailRecord.dueDate ? formatDate(detailRecord.dueDate) : "—"}</p>
               </div>
 
               <div>
                 <label>Extended Due Date</label>
-                <p>{viewRecord.extendedDueDate || "Not extended"}</p>
+                <p>{detailRecord.extendedDueDate ? formatDate(detailRecord.extendedDueDate) : "Not extended"}</p>
               </div>
 
               <div>
                 <label>Description</label>
-                <p>{viewRecord.description || "No description"}</p>
+                <p>{detailRecord.description || "No description"}</p>
               </div>
 
               <div>
                 <label>Created</label>
                 <p>
-                  {viewRecord.createdAt
-                    ? new Date(viewRecord.createdAt).toLocaleString()
+                  {detailRecord.createdAt
+                    ? formatDateTime(detailRecord.createdAt)
                     : "—"}
                 </p>
               </div>
 
               <div>
                 <label>Created By</label>
-                <p>{viewRecord.createdBy || "Unknown"}</p>
+                <p>{detailRecord.createdBy || "Unknown"}</p>
               </div>
 
               <div>
                 <label>Last Updated</label>
                 <p>
-                  {viewRecord.updatedAt
-                    ? new Date(viewRecord.updatedAt).toLocaleString()
+                  {detailRecord.updatedAt
+                    ? formatDateTime(detailRecord.updatedAt)
                     : "—"}
                 </p>
               </div>
 
               <div>
                 <label>Last Updated By</label>
-                <p>{viewRecord.updatedBy || "—"}</p>
+                <p>{detailRecord.updatedBy || "—"}</p>
               </div>
             </div>
 
             <div className="records-modal-actions">
               <button
                 className="records-cancel-button"
-                onClick={() => setViewRecord(null)}
+                onClick={() => {
+                  closeRecord();
+                  setViewRecord(null);
+                }}
               >
                 Close
               </button>
 
-              <button
-                className="records-submit-button"
-                onClick={() => {
-                  setViewRecord(null);
-                  openEdit(viewRecord);
-                }}
-              >
-                Edit Record
-              </button>
+              {types.includes(detailRecord.type) && (
+                <button
+                  className="records-submit-button"
+                  onClick={() => {
+                    setViewRecord(null);
+                    openEdit(detailRecord);
+                  }}
+                >
+                  Edit Record
+                </button>
+              )}
             </div>
           </div>
         </div>

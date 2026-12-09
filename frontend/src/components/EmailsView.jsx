@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import { Plus, Search, Pencil, Trash2, X } from "lucide-react";
 import { useOpsTrack } from "../context/OpsTrackContext";
 import "../styles/emails.css";
+import { formatDate } from "../utils/dateFormat";
+import DdMmDateInput from "./DdMmDateInput";
 
 const emptyForm = {
   subject: "",
@@ -204,7 +206,7 @@ export default function EmailsView() {
                   </span>
                 </td>
 
-                <td>{email.emailDate || "—"}</td>
+                <td>{email.emailDate ? formatDate(email.emailDate) : "—"}</td>
 
                 <td>
                   <span
@@ -330,11 +332,10 @@ export default function EmailsView() {
 
               <div className="emails-form-group">
                 <label>Email Date</label>
-                <input
-                  type="date"
+                <DdMmDateInput
                   value={form.emailDate}
-                  onChange={(e) =>
-                    setForm({ ...form, emailDate: e.target.value })
+                  onChange={(event) =>
+                    setForm({ ...form, emailDate: event.target.value })
                   }
                 />
               </div>
