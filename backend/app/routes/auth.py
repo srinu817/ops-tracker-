@@ -3,7 +3,7 @@ import os
 from urllib.parse import urlsplit
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -18,6 +18,7 @@ from app.core.security import (
     is_valid_password_reset_token,
     verify_password,
 )
+from app.core.config import get_cors_origins
 from app.database.connection import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -126,15 +127,22 @@ class ResetPasswordRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
-def _password_reset_frontend_url() -> str:
-    frontend_url = os.getenv("FRONTEND_BASE_URL")
+def _password_reset_frontend_url(request: Request) -> str:
+    request_origin = request.headers.get("origin", "").strip().rstrip("/")
+    allowed_origins = get_cors_origins()
+    frontend_url = (
+        request_origin
+        if request_origin in allowed_origins
+        else os.getenv("FRONTEND_BASE_URL")
+    )
     if not frontend_url:
-        if os.getenv("ENVIRONMENT", "development").lower() in {"production", "prod"}:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Password reset email is not configured. Set FRONTEND_BASE_URL.",
-            )
-        frontend_url = "http://localhost:5173"
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Password reset email is not configured. Set FRONTEND_BASE_URL "
+                "or allow the frontend origin in CORS_ORIGINS."
+            ),
+        )
 
     parsed_url = urlsplit(frontend_url.strip().rstrip("/"))
     if (
@@ -153,6 +161,7 @@ def _password_reset_frontend_url() -> str:
 @router.post("/forgot-password")
 def forgot_password(
     payload: ForgotPasswordRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     user = db.query(User).filter(
@@ -164,7 +173,7 @@ def forgot_password(
         }
 
     reset_token = create_password_reset_token(user.id, user.hashed_password)
-    reset_url = f"{_password_reset_frontend_url()}?token={reset_token}"
+    reset_url = f"{_password_reset_frontend_url(request)}?token={reset_token}"
     try:
         send_email_message(
             to=user.email,
