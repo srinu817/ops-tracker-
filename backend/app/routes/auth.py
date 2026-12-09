@@ -1,10 +1,23 @@
 import logging
+import os
+from urllib.parse import urlsplit
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.security import (
+    ALGORITHM,
+    SECRET_KEY,
+    create_access_token,
+    create_password_reset_token,
+    hash_password,
+    is_valid_password_reset_token,
+    verify_password,
+)
 from app.database.connection import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -12,13 +25,13 @@ from app.schemas.auth import (
     AuthResponse,
     UserResponse
 )
-from app.core.security import (
-    hash_password,
-    verify_password,
-    create_access_token
-)
 from app.core.dependencies import get_current_user
 from app.services.notification_service import create_account_notification
+from app.services.email_service import (
+    EmailDeliveryError,
+    EmailServiceNotConfigured,
+    send_email_message,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -102,6 +115,115 @@ class ProfileUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=100)
     department: str | None = Field(default=None, max_length=100)
     password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=4096)
+    password: str = Field(min_length=8, max_length=128)
+
+
+def _password_reset_frontend_url() -> str:
+    frontend_url = os.getenv("FRONTEND_BASE_URL")
+    if not frontend_url:
+        if os.getenv("ENVIRONMENT", "development").lower() in {"production", "prod"}:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Password reset email is not configured. Set FRONTEND_BASE_URL.",
+            )
+        frontend_url = "http://localhost:5173"
+
+    parsed_url = urlsplit(frontend_url.strip().rstrip("/"))
+    if (
+        parsed_url.scheme not in {"http", "https"}
+        or not parsed_url.netloc
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset email is not configured with a valid FRONTEND_BASE_URL.",
+        )
+    return f"{parsed_url.geturl()}/reset-password"
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(
+        func.lower(User.email) == str(payload.email).lower()
+    ).first()
+    if user is None:
+        return {
+            "message": "If an account exists for that address, reset instructions will be sent."
+        }
+
+    reset_token = create_password_reset_token(user.id, user.hashed_password)
+    reset_url = f"{_password_reset_frontend_url()}?token={reset_token}"
+    try:
+        send_email_message(
+            to=user.email,
+            subject="Reset your OpsTrack password",
+            body=(
+                "We received a request to reset your OpsTrack password.\n\n"
+                f"Use this link within 30 minutes to choose a new password:\n{reset_url}\n\n"
+                "If you did not request this, you can ignore this email."
+            ),
+        )
+    except EmailServiceNotConfigured as error:
+        logger.error("Password reset email is not configured: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset email is not configured. Contact your administrator.",
+        ) from error
+    except EmailDeliveryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not send the password reset email. Please try again later.",
+        ) from error
+
+    return {
+        "message": "If an account exists for that address, reset instructions will be sent."
+    }
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        decoded_token = jwt.decode(
+            payload.token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+        )
+        user_id = int(decoded_token["sub"])
+    except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This password reset link is invalid or has expired.",
+        ) from None
+
+    user = db.get(User, user_id)
+    if user is None or not is_valid_password_reset_token(
+        payload.token,
+        user.id,
+        user.hashed_password,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This password reset link is invalid or has expired.",
+        )
+
+    user.hashed_password = hash_password(payload.password)
+    db.commit()
+    return {"message": "Password updated successfully."}
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:

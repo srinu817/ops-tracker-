@@ -39,6 +39,22 @@ export async function loginUser(userData) {
   return data;
 }
 
+export function requestPasswordReset(email) {
+  return handleAuthRequest(
+    "forgot-password",
+    { email },
+    "Could not send password reset instructions"
+  );
+}
+
+export function updatePasswordWithResetToken(token, password) {
+  return handleAuthRequest(
+    "reset-password",
+    { token, password },
+    "Could not update your password"
+  );
+}
+
 export function logoutUser() {
   localStorage.removeItem("access_token");
   localStorage.removeItem("opstrack_token");
