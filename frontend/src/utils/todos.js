@@ -21,7 +21,7 @@ export function addCalendarDays(dateKey, days) {
 
 export function getDefaultTodoDateRange(now = new Date()) {
   const fromDate = localDateKey(now);
-  return { fromDate, toDate: addCalendarDays(fromDate, 2) };
+  return { fromDate, toDate: addCalendarDays(fromDate, 7) };
 }
 
 export function validateTodoDateRange(fromDate, toDate) {
